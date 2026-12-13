@@ -1,0 +1,24 @@
+[project]
+name = "ai-powered-hardware-recommendation-assistant-fde"
+version = "0.1.0"
+description = "AI-powered hardware recommendation assistant (FDE learning project)"
+readme = "README.md"
+authors = [
+    { name = "Wael Elkridy", email = "182528823+waelelkridy88@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "ollama>=0.6.5",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+hw-assistant = "hw_assistant:main"
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hw_assistant"
