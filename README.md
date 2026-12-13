@@ -111,3 +111,9 @@ Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Raw result
 - [Sample customer messages](docs/phase-0-discovery/sample-messages.md): the source of the evaluation set
 - [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md): local LLM runtime on a CPU-only laptop
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
+
+## Copyright
+
+Copyright (c) 2026 Wael Elkridy. All rights reserved.
+
+This repository is public so that people can read and review the work. No license is granted to copy, modify, or redistribute the code or documents. This is a personal learning project, and outside contributions are not accepted.
