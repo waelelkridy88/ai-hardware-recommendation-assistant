@@ -8,6 +8,7 @@ Usage:
     uv run eval/run_extraction_eval.py --model qwen2.5:1.5b
     uv run eval/run_extraction_eval.py --model qwen2.5:1.5b --model qwen3:4b-instruct-2507-q4_K_M
     uv run eval/run_extraction_eval.py --model qwen2.5:1.5b --ids 11 14 31
+    uv run eval/run_extraction_eval.py --model qwen2.5:1.5b --prompt v2-baseline --scenarios eval/holdout.yaml
 """
 
 import argparse
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from hw_assistant.extraction import PROMPT_VERSION, Requirements, extract
+from hw_assistant.extraction import DEFAULT_PROMPT_VERSION, PROMPTS, Requirements, extract
 
 EVAL_DIR = Path(__file__).parent
 SCALAR_FIELDS = ("scope", "out_of_scope_reason", "budget_currency", "form_factor", "reply_language")
@@ -67,15 +68,15 @@ def score(expected: dict, got: Requirements) -> dict[str, tuple[bool, object, ob
     return results
 
 
-def run_model(model: str, scenarios: list[dict], num_predict: int) -> list[dict]:
-    print(f"\n=== {model} (prompt {PROMPT_VERSION}) ===")
+def run_model(model: str, scenarios: list[dict], num_predict: int, prompt_version: str) -> list[dict]:
+    print(f"\n=== {model} (prompt {prompt_version}) ===")
     print("Warm-up call (loads the model; not measured)...", flush=True)
-    extract(model, "hello", num_predict=20)
+    extract(model, "hello", num_predict=20, prompt_version=prompt_version)
 
     records = []
     for scenario in scenarios:
         message = "\n".join(scenario["turns"])
-        result = extract(model, message, num_predict=num_predict)
+        result = extract(model, message, num_predict=num_predict, prompt_version=prompt_version)
         fields = score(scenario["expected"], result.requirements) if result.requirements else {}
         passed = result.requirements is not None and all(ok for ok, _, _ in fields.values())
 
@@ -88,7 +89,7 @@ def run_model(model: str, scenarios: list[dict], num_predict: int) -> list[dict]
             "lang": scenario.get("lang"),
             "dialect": scenario.get("dialect"),
             "model": model,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": prompt_version,
             "passed": passed,
             "error": result.error,
             "fields": {k: {"passed": ok, "expected": e, "actual": a} for k, (ok, e, a) in fields.items()},
@@ -147,9 +148,11 @@ def main() -> None:
     parser.add_argument("--model", action="append", required=True, help="Ollama model name; repeat for several")
     parser.add_argument("--ids", type=int, nargs="*", help="Run only these scenario ids")
     parser.add_argument("--num-predict", type=int, default=300, help="Maximum output tokens per call")
+    parser.add_argument("--prompt", default=DEFAULT_PROMPT_VERSION, choices=sorted(PROMPTS), help="System prompt version")
+    parser.add_argument("--scenarios", type=Path, default=EVAL_DIR / "scenarios.yaml", help="Scenario file (YAML)")
     args = parser.parse_args()
 
-    scenarios = yaml.safe_load((EVAL_DIR / "scenarios.yaml").read_text(encoding="utf-8"))
+    scenarios = yaml.safe_load(args.scenarios.read_text(encoding="utf-8"))
     if args.ids:
         scenarios = [s for s in scenarios if s["id"] in set(args.ids)]
 
@@ -158,8 +161,9 @@ def main() -> None:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
 
     for model in args.model:
-        records = run_model(model, scenarios, args.num_predict)
-        out_file = results_dir / f"{model.replace(':', '_').replace('/', '_')}-{PROMPT_VERSION}-{stamp}.jsonl"
+        records = run_model(model, scenarios, args.num_predict, args.prompt)
+        model_name = model.replace(':', '_').replace('/', '_')
+        out_file = results_dir / f"{model_name}-{args.prompt}-{args.scenarios.stem}-{stamp}.jsonl"
         with out_file.open("w", encoding="utf-8") as f:
             for record in records:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")

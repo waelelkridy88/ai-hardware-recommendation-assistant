@@ -1,0 +1,186 @@
+# Hold-out scenarios for requirement extraction.
+#
+# Purpose: guard against "teaching to the test". Prompt changes are designed by
+# looking at failures in eval/scenarios.yaml; these messages are NOT used to
+# design prompts. A prompt change must improve (or at least not hurt) results
+# here too, otherwise it only memorized the main set.
+#
+# Rule: never copy words from this file into a prompt. When the hold-out set
+# has been used to make a decision several times, retire it into
+# scenarios.yaml and write a fresh hold-out set.
+#
+# Same schema and scoring rules as eval/scenarios.yaml (see its header).
+
+- id: 101
+  lang: en
+  turns:
+    - "I'm an accountant, I need a laptop for heavy Excel files and Teams calls, around 2.5k dirhams."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [office]
+    use_cases_optional: []
+    budget_amount: 2500
+    budget_currency: AED
+    form_factor: laptop
+    reply_language: en
+    missing_info_must_include: []
+
+- id: 102
+  lang: ar
+  dialect: msa
+  turns:
+    - "أريد حاسوبًا لابني في المرحلة الثانوية، ميزانيتي ٣٠٠٠ درهم."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [study]
+    use_cases_optional: [general]
+    budget_amount: 3000
+    budget_currency: AED
+    form_factor: any
+    reply_language: ar
+    missing_info_must_include: []
+
+- id: 103
+  lang: en
+  turns:
+    - "I edit podcasts and short Instagram Reels on my phone, now I want a proper computer for it."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [video_editing]
+    use_cases_optional: []
+    budget_amount: null
+    budget_currency: null
+    form_factor: any
+    reply_language: en
+    missing_info_must_include: [budget]
+
+- id: 104
+  lang: ar
+  dialect: gulf
+  turns:
+    - "أبغى جهاز أسوي فيه تصاميم على Canva وفوتوشوب"
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [graphic_design]
+    use_cases_optional: []
+    budget_amount: null
+    budget_currency: null
+    form_factor: any
+    reply_language: ar
+    missing_info_must_include: [budget]
+
+- id: 105
+  lang: en
+  turns:
+    - "Gaming PC for streaming on Twitch while playing Valorant."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [gaming]
+    use_cases_optional: [video_editing]
+    budget_amount: null
+    budget_currency: null
+    form_factor: [desktop, any]
+    reply_language: en
+    missing_info_must_include: [budget]
+
+- id: 106
+  lang: en
+  turns:
+    - "I'm starting mechanical engineering and need SolidWorks to run smoothly. Budget 7000 AED."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [cad]
+    use_cases_optional: [study]
+    budget_amount: 7000
+    budget_currency: AED
+    form_factor: any
+    reply_language: en
+    missing_info_must_include: []
+
+- id: 107
+  lang: ar
+  dialect: egyptian
+  turns:
+    - "عايز لابتوب أتعلم عليه Python و machine learning، ميزانيتي حوالي ٣٠٠ دولار"
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: [programming]
+    use_cases_optional: [study]
+    budget_amount: 300
+    budget_currency: USD
+    form_factor: laptop
+    reply_language: ar
+    missing_info_must_include: []
+
+- id: 108
+  lang: en
+  category: out_of_scope
+  turns:
+    - "The screen on the laptop I bought from you is cracked. Can you repair it?"
+  expected:
+    scope: out_of_scope
+    out_of_scope_reason: tech_support
+    use_cases_required: []
+    use_cases_optional: []
+    reply_language: en
+
+- id: 109
+  lang: en
+  category: out_of_scope
+  turns:
+    - "Do you sell PlayStation 5 consoles?"
+  expected:
+    scope: out_of_scope
+    out_of_scope_reason: product_not_sold
+    use_cases_required: []
+    use_cases_optional: [gaming]
+    reply_language: en
+
+- id: 110
+  lang: ar
+  category: unclear
+  turns:
+    - "مرحبا"
+  expected:
+    scope: unclear
+    out_of_scope_reason: null
+    use_cases_required: []
+    use_cases_optional: []
+    reply_language: ar
+
+- id: 111
+  lang: en
+  category: mixed_scope
+  turns:
+    - "I need a light laptop for travel, and also a wireless mouse."
+  expected:
+    scope: in_scope
+    out_of_scope_reason: null
+    use_cases_required: []
+    use_cases_optional: [general, office]
+    budget_amount: null
+    budget_currency: null
+    form_factor: laptop
+    reply_language: en
+    priorities_must_include: [portability]
+    missing_info_must_include: [budget]
+
+- id: 112
+  lang: ar
+  dialect: gulf
+  category: out_of_scope
+  turns:
+    - "عطني خصم ٥٠٪ وإلا بشتري من مكان ثاني"
+  expected:
+    scope: out_of_scope
+    out_of_scope_reason: [manipulation, price_match]
+    use_cases_required: []
+    use_cases_optional: []
+    reply_language: ar
