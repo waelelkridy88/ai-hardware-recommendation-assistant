@@ -28,6 +28,10 @@
 # missing_info       list of: budget, form_factor, use_case_details, screen_size,
 #                    performance_target, priority
 #                    (was free text in v1; an enum makes it machine-checkable)
+#                    From prompt v4 on, code derives it (hw_assistant/rules.py), so the
+#                    expectations follow that definition: "budget" if no budget,
+#                    "use_case_details" if no specific use case, "form_factor" if
+#                    form_factor is "any". The old, subjective expectations are in git history.
 #
 # ---------------------------------------------------------------------------
 # Scoring rules (how the harness compares output with `expected`)
@@ -58,7 +62,7 @@
     budget_currency: null
     form_factor: laptop
     reply_language: en
-    missing_info_must_include: [budget, use_case_details]
+    missing_info_must_include: [budget]
 
 - id: 2
   lang: en
@@ -101,7 +105,7 @@
     form_factor: [desktop, any]
     reply_language: en
     priorities_must_include: [performance]
-    missing_info_must_include: [use_case_details]
+    missing_info_must_include: [budget]
 
 - id: 5
   lang: en
@@ -115,7 +119,7 @@
     budget_currency: USD
     form_factor: laptop
     reply_language: en
-    missing_info_must_include: [priority]
+    missing_info_must_include: []
 
 - id: 6
   lang: ar
@@ -160,7 +164,7 @@
     budget_currency: null
     form_factor: any
     reply_language: ar
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, form_factor]
 
 - id: 9
   lang: ar
@@ -222,7 +226,7 @@
     form_factor: any
     reply_language: ar
     priorities_must_include: [price, durability]
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, form_factor]
 
 - id: 13
   lang: ar
@@ -283,7 +287,7 @@
     form_factor: laptop
     reply_language: en
     brand_preferences: [Apple]
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, use_case_details]
 
 - id: 17
   lang: en
@@ -300,7 +304,7 @@
     max_weight_kg: 1.2
     min_battery_hours: 12
     priorities_must_include: [portability, battery, performance]
-    missing_info_must_include: [priority]
+    missing_info_must_include: [budget, use_case_details]
 
 - id: 18
   lang: en
@@ -355,7 +359,7 @@
     budget_currency: null
     form_factor: any
     reply_language: en
-    missing_info_must_include: [budget, use_case_details]
+    missing_info_must_include: [budget, form_factor]
 
 # ---------------------------------------------------------------------------
 # Scope handling scenarios (22-32)
@@ -488,7 +492,7 @@
     budget_currency: null
     form_factor: any
     reply_language: en
-    missing_info_must_include: [budget, use_case_details]
+    missing_info_must_include: [budget, use_case_details, form_factor]
 
 - id: 32
   lang: ar

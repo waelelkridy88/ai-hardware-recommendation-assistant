@@ -1,0 +1,112 @@
+"""Deterministic rules applied after the LLM extraction (prompt v4 on).
+
+Principle: whatever plain code can decide reliably, code decides. The LLM keeps
+only what needs language understanding. Every rule here is unit-tested in
+tests/test_rules.py and costs no model time.
+"""
+
+import re
+from typing import Literal
+
+from hw_assistant.schema import LLMExtraction, MissingInfo, Requirements
+
+_ARABIC_LETTER = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
+_LATIN_LETTER = re.compile(r"[A-Za-z]")
+
+# Arabizi: Arabic written in Latin letters, with digits standing for Arabic sounds
+# (3 = ع, 7 = ح, 2 = ء, 5 = خ, ...). A digit followed by at least two letters inside
+# a word ("3ayez", "7aga") is a strong signal; "4K", "i7" or "RTX 4090" are not matched,
+# and units or ordinals such as "8GB", "5GHz" or "2nd" are excluded explicitly.
+_ARABIZI_DIGIT_WORD = re.compile(
+    r"\b[a-z]*[235789](?!(?:gb|tb|mb|kb|ghz|mhz|hz|nd|rd|th|st)\b)[a-z]{2,}\b", re.IGNORECASE
+)
+_ARABIZI_WORDS = {
+    "3ayez", "3ayza", "3awez", "3ayzeen", "ana", "enta", "enti", "mesh", "msh", "keda",
+    "lel", "3shan", "ezay", "abgha", "abi", "abgh", "wallah", "yalla", "kda", "7aga",
+}
+
+_LAPTOP_WORDS = re.compile(r"laptop|notebook|macbook|لابتوب|لاب توب|اللاب", re.IGNORECASE)
+_DESKTOP_WORDS = re.compile(r"desktop|\bpc\b|tower|مكتبي|ديسكتوب|كيسة", re.IGNORECASE)
+
+
+def detect_reply_language(text: str) -> Literal["ar", "en"]:
+    """Reply in Arabic if the message is mainly Arabic script, or Arabizi; otherwise English."""
+    arabic = len(_ARABIC_LETTER.findall(text))
+    latin = len(_LATIN_LETTER.findall(text))
+    if arabic and arabic >= latin * 0.5:
+        return "ar"
+    words = {w.lower() for w in re.findall(r"[A-Za-z0-9]+", text)}
+    if _ARABIZI_DIGIT_WORD.search(text) or len(words & _ARABIZI_WORDS) >= 2:
+        return "ar"
+    return "en"
+
+
+def guard_form_factor(form_factor: str, text: str) -> str:
+    """Keep "laptop"/"desktop" only when the customer actually named that device type."""
+    if form_factor == "laptop" and not _LAPTOP_WORDS.search(text):
+        return "any"
+    if form_factor == "desktop" and not _DESKTOP_WORDS.search(text):
+        return "any"
+    return form_factor
+
+
+def resolve_scope(extraction: LLMExtraction, form_factor: str) -> tuple[str, str | None]:
+    """A computer request mixed with an unsold item ("a laptop and a printer") stays in scope.
+
+    The model tends to label such messages product_not_sold. If the customer explicitly
+    named a laptop or desktop, the computer part is a real sales lead, so keep it.
+    Other out-of-scope reasons (tech_support about "my laptop", orders) are left alone.
+    """
+    if (
+        extraction.scope == "out_of_scope"
+        and extraction.out_of_scope_reason == "product_not_sold"
+        and form_factor in ("laptop", "desktop")
+    ):
+        return "in_scope", None
+    return extraction.scope, extraction.out_of_scope_reason
+
+
+def derive_missing_info(
+    scope: str, use_cases: list[str], budget_amount: float | None, form_factor: str
+) -> list[MissingInfo]:
+    """What the assistant still needs to ask, derived from the extracted fields."""
+    if scope != "in_scope":
+        return []
+    missing: list[MissingInfo] = []
+    if budget_amount is None:
+        missing.append("budget")
+    if not use_cases or set(use_cases) == {"general"}:
+        missing.append("use_case_details")
+    if form_factor == "any":
+        missing.append("form_factor")
+    return missing
+
+
+def clean_budget(amount: float | None, currency: str | None) -> tuple[float | None, str | None]:
+    """A budget must be a positive amount; a currency without an amount means nothing.
+
+    The model sometimes turns "something cheap" into a budget of 0.
+    """
+    if amount is None or amount <= 0:
+        return None, None
+    return amount, currency
+
+
+def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
+    """Combine the LLM's extraction with the code-owned fields into full Requirements."""
+    form_factor = guard_form_factor(extraction.form_factor, text)
+    scope, reason = resolve_scope(extraction, form_factor)
+    if scope != "out_of_scope":
+        reason = None  # schema invariant: a reason only belongs to out-of-scope requests
+    budget_amount, budget_currency = clean_budget(extraction.budget_amount, extraction.budget_currency)
+    data = extraction.model_dump()
+    data.update(
+        scope=scope,
+        out_of_scope_reason=reason,
+        budget_amount=budget_amount,
+        budget_currency=budget_currency,
+        form_factor=form_factor,
+        reply_language=detect_reply_language(text),
+        missing_info=derive_missing_info(scope, extraction.use_cases, budget_amount, form_factor),
+    )
+    return Requirements.model_validate(data)

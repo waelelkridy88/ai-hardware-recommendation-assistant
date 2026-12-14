@@ -59,7 +59,7 @@ flowchart TD
 | Phase | Goal | Status |
 |---|---|---|
 | 0. Discovery | Problem brief, personas, success criteria, evaluation messages | Done |
-| 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | In progress |
+| 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | Done |
 | 2. Catalog database | Schema and a realistic sample catalog in AED | Planned |
 | 3. Requirement mapping | Use-case-to-specification rules | Planned |
 | 4. Search and ranking | Filtering, scoring, near-miss alternatives | Planned |
@@ -69,12 +69,16 @@ flowchart TD
 
 No quality numbers are claimed until they are measured against the evaluation set.
 
+Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, prompt `v4-hybrid`): 29 of 32 main scenarios and 11 of 12 hold-out scenarios fully correct, about 24 seconds per extraction on the CPU. See [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md) and [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md).
+
 ## Lessons so far
 
 - **Thinking models are too slow on a CPU.** A Qwen3 4B "thinking" build spent 13–41 minutes on one answer. The non-thinking instruct build with structured output and an output cap answers an extraction request in about 10–40 seconds.
 - **Output tokens are the main cost.** At about 4 tokens per second, the design keeps every LLM output short: compact JSON for extraction, brief explanations, and streaming.
 - **Numbers belong to code.** The model rewrote the budget `٤٠٠٠` (4000 in Arabic-Indic digits) as `٤٨٨٨` within one answer. Digits are now normalized before the LLM sees the text.
 - **Unconstrained models invent products and stores.** Free-form answers named non-existent shops and guessed prices. Grounding in the catalog is a requirement, not an option.
+- **Let code own what code can decide.** Prompt rules for reply language, missing information and form factor fixed one case and broke another. Moving those fields into tested Python rules lifted full-scenario accuracy from 17 to 29 of 32.
+- **Test the test.** Some expected answers were judgment calls. A hold-out set of unseen messages checks that prompt changes generalize instead of memorizing the test set.
 - **Silent defaults hide failures.** Optional fields in the JSON schema let the model skip the budget, and Pydantic quietly filled in `None`. All fields are now required, even the nullable ones.
 
 ## Repository layout
@@ -85,9 +89,13 @@ docs/
   adr/                    Architecture Decision Records
 eval/
   scenarios.yaml          32 evaluation scenarios with expected extraction results
+  holdout.yaml            12 unseen scenarios to check that prompt changes generalize
   run_extraction_eval.py  evaluation harness (scores each field, saves raw results)
 src/hw_assistant/
-  extraction.py           extraction schema v2, system prompt, Ollama call
+  schema.py               Requirements (full) and LLMExtraction (what the LLM fills)
+  extraction.py           system prompts by version, Ollama call
+  rules.py                deterministic rules: reply language, missing info, scope and budget fixes
+tests/                    unit tests for the rules (pytest)
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -100,16 +108,19 @@ Prerequisites: [Ollama](https://ollama.com/download) and [uv](https://docs.astra
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 ollama pull qwen2.5:1.5b
 uv sync
-uv run eval/run_extraction_eval.py --model qwen2.5:1.5b --model qwen3:4b-instruct-2507-q4_K_M
+uv run pytest
+uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M
+uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M --scenarios eval/holdout.yaml
 ```
 
-Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Raw results are written to `eval/results/` (not committed).
+Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary` or `v4-hybrid` (default). Raw results are written to `eval/results/` (not committed).
 
 ## Documents
 
 - [Problem brief](docs/phase-0-discovery/problem-brief.md): customer, personas, scope, success criteria
 - [Sample customer messages](docs/phase-0-discovery/sample-messages.md): the source of the evaluation set
 - [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md): local LLM runtime on a CPU-only laptop
+- [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md): hybrid extraction, LLM fields plus deterministic rules
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright

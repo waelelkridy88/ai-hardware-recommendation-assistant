@@ -40,7 +40,7 @@
     budget_currency: AED
     form_factor: any
     reply_language: ar
-    missing_info_must_include: []
+    missing_info_must_include: [form_factor]
 
 - id: 103
   lang: en
@@ -55,7 +55,7 @@
     budget_currency: null
     form_factor: any
     reply_language: en
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, form_factor]
 
 - id: 104
   lang: ar
@@ -71,7 +71,7 @@
     budget_currency: null
     form_factor: any
     reply_language: ar
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, form_factor]
 
 - id: 105
   lang: en
@@ -101,7 +101,7 @@
     budget_currency: AED
     form_factor: any
     reply_language: en
-    missing_info_must_include: []
+    missing_info_must_include: [form_factor]
 
 - id: 107
   lang: ar
@@ -170,7 +170,7 @@
     form_factor: laptop
     reply_language: en
     priorities_must_include: [portability]
-    missing_info_must_include: [budget]
+    missing_info_must_include: [budget, use_case_details]
 
 - id: 112
   lang: ar
