@@ -62,7 +62,7 @@ flowchart TD
 | 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | Done |
 | 2. Catalog database | Schema and a realistic sample catalog in AED | Done |
 | 3. Requirement mapping | Use-case-to-specification rules | Done |
-| 4. Search and ranking | Filtering, scoring, near-miss alternatives | Planned |
+| 4. Search and ranking | Filtering, fit scoring, over-budget rule, top 3 | Done |
 | 5. Orchestration and API | Conversation state, clarifying questions, explanations | Planned |
 | 6. Chat interface | Mock store page with an Arabic (RTL) and English chat widget | Planned |
 | 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | Planned |
@@ -103,7 +103,10 @@ src/hw_assistant/
   rules.py                deterministic rules: reply language, missing info, scope and budget fixes
   catalog.py              read-only catalog access (PostgreSQL, parameterized queries)
   matching.py             needs to hardware: requirements to catalog search criteria
-tests/                    unit tests, catalog database tests, persona coverage tests (pytest)
+  ranking.py              search and ranking: best 3 products, with the facts that justify them
+tests/                    unit tests, catalog database tests, persona coverage, ranking eval (pytest)
+scripts/
+  try_recommendations.py  hands-on demo: 5 customers through the whole pipeline
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -136,6 +139,12 @@ uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M --scena
 ```
 
 Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary` or `v4-hybrid` (default). Raw results are written to `eval/results/` (not committed).
+
+See the recommendations for 5 sample customers (add `--with-llm` to extract the requirements with the local model):
+
+```powershell
+uv run scripts/try_recommendations.py
+```
 
 ## Documents
 

@@ -51,7 +51,7 @@ class SearchCriteria:
     max_price_aed: Decimal | None       # None = no budget known (or not convertible)
     minimum: Specs
     recommended: Specs                  # for Phase 4 ranking only
-    max_weight_kg: float | None
+    max_weight_kg: Decimal | None      # Decimal, not float: 1.2 as a float is 1.19999...
     # What the assistant must tell or ask the customer about the budget.
     budget_converted_from: tuple[Decimal, str] | None = None   # (amount, currency) shown to customer
     budget_unconverted_currency: str | None = None             # rate missing: ask for AED
@@ -108,7 +108,7 @@ def build_criteria(req: Requirements, rules: Rules | None = None) -> SearchCrite
         max_price_aed=max_price,
         minimum=combine([r.minimum for r in picked]),
         recommended=combine([r.recommended for r in picked]),
-        max_weight_kg=req.max_weight_kg,
+        max_weight_kg=None if req.max_weight_kg is None else Decimal(str(req.max_weight_kg)),
         budget_converted_from=converted_from,
         budget_unconverted_currency=unconverted,
         unsupported=unsupported,
