@@ -23,6 +23,7 @@ The whole project must run locally at zero cost (CLAUDE.md §6). The development
 
 1. Run **Ollama natively on Windows**, not inside Docker. A container gives no GPU benefit here, and running natively avoids reserving model memory inside the WSL2 VM.
 2. Run **PostgreSQL, the backend and the mock store in Docker Compose**. The backend reaches Ollama at `http://host.docker.internal:11434`.
+   *Amended by [ADR-0003](0003-catalog-database-native-postgresql.md):* during development PostgreSQL runs as the native Windows service; Docker Compose returns in Phase 7 for packaging.
 3. Target **small models (1.5B–4B parameters, 4-bit quantized)**. Bake-off candidates:
 
    | Model | License | License type | Role |

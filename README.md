@@ -60,7 +60,7 @@ flowchart TD
 |---|---|---|
 | 0. Discovery | Problem brief, personas, success criteria, evaluation messages | Done |
 | 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | Done |
-| 2. Catalog database | Schema and a realistic sample catalog in AED | Planned |
+| 2. Catalog database | Schema and a realistic sample catalog in AED | In progress |
 | 3. Requirement mapping | Use-case-to-specification rules | Planned |
 | 4. Search and ranking | Filtering, scoring, near-miss alternatives | Planned |
 | 5. Orchestration and API | Conversation state, clarifying questions, explanations | Planned |
@@ -84,6 +84,10 @@ Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, pr
 ## Repository layout
 
 ```text
+db/
+  setup/                  one-time role and database creation (run as postgres)
+  migrations/             numbered SQL schema files
+  seed/                   100-product sample catalog and its generator
 docs/
   phase-0-discovery/      problem brief and sample customer messages
   adr/                    Architecture Decision Records
@@ -99,6 +103,20 @@ tests/                    unit tests for the rules (pytest)
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
+
+## Set up the catalog database
+
+Prerequisite: PostgreSQL 17 running locally (see [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md)). From the project folder in `cmd`:
+
+```cmd
+"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -f db/setup/create_role_and_database.sql
+"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "\password hw_app"
+copy .env.example .env
+"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U hw_app -d hw_store -v ON_ERROR_STOP=1 -f db/migrations/001_products.sql
+"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U hw_app -d hw_store -v ON_ERROR_STOP=1 -f db/seed/products_seed.sql
+```
+
+Put the `hw_app` password in `.env` (git ignores it). Product prices in the seed are illustrative mock-store prices.
 
 ## Run the extraction evaluation
 
@@ -121,6 +139,7 @@ Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare pr
 - [Sample customer messages](docs/phase-0-discovery/sample-messages.md): the source of the evaluation set
 - [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md): local LLM runtime on a CPU-only laptop
 - [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md): hybrid extraction, LLM fields plus deterministic rules
+- [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md): catalog database on native PostgreSQL 17
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright
