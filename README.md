@@ -60,7 +60,7 @@ flowchart TD
 |---|---|---|
 | 0. Discovery | Problem brief, personas, success criteria, evaluation messages | Done |
 | 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | Done |
-| 2. Catalog database | Schema and a realistic sample catalog in AED | In progress |
+| 2. Catalog database | Schema and a realistic sample catalog in AED | Done |
 | 3. Requirement mapping | Use-case-to-specification rules | Planned |
 | 4. Search and ranking | Filtering, scoring, near-miss alternatives | Planned |
 | 5. Orchestration and API | Conversation state, clarifying questions, explanations | Planned |
@@ -99,7 +99,8 @@ src/hw_assistant/
   schema.py               Requirements (full) and LLMExtraction (what the LLM fills)
   extraction.py           system prompts by version, Ollama call
   rules.py                deterministic rules: reply language, missing info, scope and budget fixes
-tests/                    unit tests for the rules (pytest)
+  catalog.py              read-only catalog access (PostgreSQL, parameterized queries)
+tests/                    rule unit tests and catalog database tests (pytest)
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -116,7 +117,7 @@ copy .env.example .env
 "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U hw_app -d hw_store -v ON_ERROR_STOP=1 -f db/seed/products_seed.sql
 ```
 
-Put the `hw_app` password in `.env` (git ignores it). Product prices in the seed are illustrative mock-store prices.
+Put the `hw_app` password in `.env` (git ignores it), percent-encoding special characters such as `@` (`%40`). `uv run pytest` then also runs the catalog database tests; without a database they are skipped. Product prices in the seed are illustrative mock-store prices.
 
 ## Run the extraction evaluation
 

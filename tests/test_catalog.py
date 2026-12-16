@@ -1,0 +1,87 @@
+"""Integration tests against the real catalog database (hw_store).
+
+They are skipped when the database is not reachable, so the rule tests still run anywhere.
+Load the schema and seed first (README, "Set up the catalog database").
+"""
+
+import importlib.util
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from hw_assistant.catalog import connect, find_products, get_product
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="module")
+def conn():
+    try:
+        connection = connect()
+    except Exception as exc:  # no .env, server down, wrong password
+        # Only the error type: a raw message can echo parts of DATABASE_URL, password included.
+        pytest.skip(f"catalog database not reachable ({type(exc).__name__}); check DATABASE_URL in .env")
+    yield connection
+    connection.close()
+
+
+@pytest.fixture(scope="module")
+def seed_rows():
+    path = ROOT / "db" / "seed" / "generate_products_seed.py"
+    spec = importlib.util.spec_from_file_location("generate_products_seed", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build_rows()
+
+
+def test_database_matches_the_seed_generator(conn, seed_rows):
+    """The database must hold exactly the generated catalog: no drift, no hand edits."""
+    rows = conn.execute("SELECT code, price, cpu_tier, gpu_tier, stock FROM products").fetchall()
+    in_db = {code: (price, cpu_tier, gpu_tier, stock) for code, price, cpu_tier, gpu_tier, stock in rows}
+    expected = {r["code"]: (r["price"], r["cpu_tier"], r["gpu_tier"], r["stock"]) for r in seed_rows}
+    assert in_db == expected
+
+
+def test_get_product_returns_database_facts(conn):
+    p = get_product(conn, "APPLE-MACBOOK-AIR-13-M4-16GB-256GB")
+    assert p is not None
+    assert p.name == "Apple MacBook Air 13 M4"
+    assert p.type == "laptop"
+    assert p.price == Decimal("3999.00")
+    assert p.in_stock
+
+
+def test_unknown_code_returns_none(conn):
+    assert get_product(conn, "NOT-A-REAL-PRODUCT") is None
+
+
+def test_filters_are_all_applied(conn):
+    results = find_products(conn, product_type="laptop", max_price=4000, min_ram_gb=16, min_gpu_tier=3)
+    assert results, "expected budget gaming laptops"
+    for p in results:
+        assert p.type == "laptop" and p.price <= 4000 and p.ram_gb >= 16 and p.gpu_tier >= 3 and p.in_stock
+    assert [p.price for p in results] == sorted(p.price for p in results)
+
+
+def test_out_of_stock_is_hidden_by_default(conn):
+    codes = {p.code for p in find_products(conn, limit=200)}
+    assert len(codes) == 95
+    all_codes = {p.code for p in find_products(conn, in_stock_only=False, limit=200)}
+    assert len(all_codes) == 100
+
+
+def test_no_gaming_laptop_for_2000_aed(conn):
+    """Edge case from the brief: the budget is too low for the requested performance."""
+    assert find_products(conn, max_price=2000, min_gpu_tier=3) == []
+
+
+def test_light_laptop_filter(conn):
+    results = find_products(conn, product_type="laptop", max_weight_kg=1.2)
+    assert {p.code for p in results} >= {"LENOVO-THINKPAD-X1-CARBON-GEN-12-32GB-1TB"}
+
+
+def test_customer_text_cannot_inject_sql(conn):
+    """A malicious value is treated as data: no match, and the table is still there."""
+    assert get_product(conn, "x'; DROP TABLE products; --") is None
+    assert conn.execute("SELECT count(*) FROM products").fetchone()[0] == 100
