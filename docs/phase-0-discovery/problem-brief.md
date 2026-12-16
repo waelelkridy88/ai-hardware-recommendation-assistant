@@ -287,12 +287,13 @@ Therefore:
 | 4 | Explain technical concepts to non-technical users? | Yes, in simple terms and only when relevant to the decision. |
 | 5 | Prioritize price, performance, or balance? | Balanced by default. The customer can change the priority during the conversation. |
 | 6 | How does the customer give missing details (device type, budget)? | By typing freely in the chat; no quick-reply buttons. See the Clarification Rule in §3. |
+| 7 | Which exchange rates convert budgets to AED? | Fixed rates in `config/use_case_rules.yaml`: USD 3.6725 (peg), 1 AED = 14 EGP (decided 2026-12-16, to be reviewed periodically). A currency without a rate is not guessed: the assistant asks for an AED amount. |
+| 8 | What if no product fits the lowest persona budget (1,500 AED student; the cheapest product is 1,599 AED)? | No catalog change. The over-budget rule (§4, criterion 9) shows one clearly labeled product up to 15% over budget. Implemented in Phase 4. |
 
 ### Remaining Open Questions
 
-1. Which fixed exchange rates are used for budgets in other currencies? (USD is pegged at 3.6725 AED; EGP and other currencies need a configured rate.)
-2. Should Arabizi messages receive Arabic or English replies? (Initial decision: Arabic. Validate with test users.)
-3. Should the assistant ask about delivery or warranty preferences, or leave them to the store pages?
+1. Should Arabizi messages receive Arabic or English replies? (Initial decision: Arabic. Validate with test users.)
+2. Should the assistant ask about delivery or warranty preferences, or leave them to the store pages?
 
 ### Initial Assumptions
 

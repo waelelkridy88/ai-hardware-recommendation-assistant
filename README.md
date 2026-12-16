@@ -61,7 +61,7 @@ flowchart TD
 | 0. Discovery | Problem brief, personas, success criteria, evaluation messages | Done |
 | 1. Model bake-off | Local LLM setup, extraction schema, evaluation harness, model choice | Done |
 | 2. Catalog database | Schema and a realistic sample catalog in AED | Done |
-| 3. Requirement mapping | Use-case-to-specification rules | Planned |
+| 3. Requirement mapping | Use-case-to-specification rules | Done |
 | 4. Search and ranking | Filtering, scoring, near-miss alternatives | Planned |
 | 5. Orchestration and API | Conversation state, clarifying questions, explanations | Planned |
 | 6. Chat interface | Mock store page with an Arabic (RTL) and English chat widget | Planned |
@@ -84,6 +84,8 @@ Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, pr
 ## Repository layout
 
 ```text
+config/
+  use_case_rules.yaml     business rules: use case to minimum hardware, exchange rates
 db/
   setup/                  one-time role and database creation (run as postgres)
   migrations/             numbered SQL schema files
@@ -100,7 +102,8 @@ src/hw_assistant/
   extraction.py           system prompts by version, Ollama call
   rules.py                deterministic rules: reply language, missing info, scope and budget fixes
   catalog.py              read-only catalog access (PostgreSQL, parameterized queries)
-tests/                    rule unit tests and catalog database tests (pytest)
+  matching.py             needs to hardware: requirements to catalog search criteria
+tests/                    unit tests, catalog database tests, persona coverage tests (pytest)
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```

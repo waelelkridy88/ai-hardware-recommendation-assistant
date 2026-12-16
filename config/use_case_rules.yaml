@@ -1,0 +1,48 @@
+# Business rules: customer activities -> minimum hardware (Phase 3).
+#
+# This file is business knowledge, owned by the store, not by the code. Changing a number
+# here changes which products the assistant may recommend; no Python change is needed.
+# Loaded and validated by src/hw_assistant/matching.py. Tests: tests/test_matching.py.
+#
+# Tiers are the 1-5 CPU and GPU ratings in the catalog (db/migrations/001_products.sql).
+#   minimum:      hard filter. A product below any minimum is never recommended.
+#   recommended:  better fit. Used by Phase 4 to rank products, never to exclude them.
+# Several use cases at once: each spec takes the HIGHEST value across them.
+# Decided with the project owner on 2026-12-16.
+
+use_cases:
+  general:
+    minimum:     {cpu_tier: 1, gpu_tier: 1, ram_gb: 8, storage_gb: 256}
+    recommended: {cpu_tier: 2, gpu_tier: 1, ram_gb: 16, storage_gb: 256}
+  office:
+    minimum:     {cpu_tier: 1, gpu_tier: 1, ram_gb: 8, storage_gb: 256}
+    recommended: {cpu_tier: 2, gpu_tier: 1, ram_gb: 16, storage_gb: 256}
+  study:
+    minimum:     {cpu_tier: 1, gpu_tier: 1, ram_gb: 8, storage_gb: 256}
+    recommended: {cpu_tier: 2, gpu_tier: 1, ram_gb: 16, storage_gb: 256}
+  programming:
+    # GPU minimum 1: a developer without gaming or AI needs is not pushed into a graphics card.
+    # Known V1 gap: AI / machine-learning development is tagged as programming too.
+    minimum:     {cpu_tier: 3, gpu_tier: 1, ram_gb: 16, storage_gb: 512}
+    recommended: {cpu_tier: 4, gpu_tier: 1, ram_gb: 32, storage_gb: 512}
+  graphic_design:
+    # GPU minimum 2: good built-in graphics (for example Apple M-series) handle Photoshop.
+    minimum:     {cpu_tier: 2, gpu_tier: 2, ram_gb: 16, storage_gb: 512}
+    recommended: {cpu_tier: 3, gpu_tier: 3, ram_gb: 16, storage_gb: 512}
+  gaming:
+    minimum:     {cpu_tier: 3, gpu_tier: 3, ram_gb: 16, storage_gb: 512}
+    recommended: {cpu_tier: 3, gpu_tier: 4, ram_gb: 16, storage_gb: 1024}
+  video_editing:
+    minimum:     {cpu_tier: 3, gpu_tier: 3, ram_gb: 16, storage_gb: 512}
+    recommended: {cpu_tier: 4, gpu_tier: 4, ram_gb: 32, storage_gb: 1024}
+  cad:
+    minimum:     {cpu_tier: 3, gpu_tier: 3, ram_gb: 16, storage_gb: 512}
+    recommended: {cpu_tier: 4, gpu_tier: 4, ram_gb: 32, storage_gb: 512}
+
+# Fixed conversion rates to AED (CLAUDE.md rule 9). The customer is told the converted value.
+# A rate of null means "not configured": the budget is NOT converted, and the assistant asks
+# the customer for an AED amount instead of guessing.
+currency_to_aed:
+  AED: 1
+  USD: 3.6725   # official peg
+  EGP: 0.0714285714   # 1 AED = 14 EGP (1/14), fixed rate approved 2026-12-16. The EGP rate floats: review it periodically.
