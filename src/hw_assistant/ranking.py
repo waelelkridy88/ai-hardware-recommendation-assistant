@@ -60,7 +60,10 @@ def sort_key(product: Product, recommended: Specs, priorities: list[str]):
     key: list = [-len(specs_met(product, recommended))]
     for priority in priorities:
         if priority == "performance":
-            key.append(-(product.cpu_tier + product.gpu_tier))
+            # The GPU only counts when the job needs one (its recommended GPU tier is above
+            # basic). Otherwise a "fast office laptop" would rank gaming laptops first.
+            gpu = product.gpu_tier if recommended.gpu_tier > 1 else 0
+            key.append(-(product.cpu_tier + gpu))
         elif priority == "portability":
             key.append(product.weight_kg if product.weight_kg is not None else Decimal("999"))
         elif priority == "price":

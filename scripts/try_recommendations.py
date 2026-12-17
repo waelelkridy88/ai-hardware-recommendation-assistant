@@ -15,11 +15,11 @@ import argparse
 import sys
 
 from hw_assistant.catalog import connect
-from hw_assistant.extraction import extract
+from hw_assistant.extraction import DEFAULT_MODEL, extract
 from hw_assistant.ranking import recommend
 from hw_assistant.schema import Requirements
 
-MODEL = "qwen3:4b-instruct-2507-q4_K_M"
+MODEL = DEFAULT_MODEL
 
 
 def requirements(**fields) -> Requirements:

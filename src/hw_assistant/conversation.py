@@ -1,0 +1,293 @@
+"""Conversation state and clarification (Phase 5, step A).
+
+Implements the Clarification Rule in docs/phase-0-discovery/problem-brief.md, section 3.
+Deterministic: the LLM only reads each customer message (extraction); code decides what to
+remember, what to ask and when to recommend. Decisions agreed on 2026-12-17:
+
+1. Extract only the latest message, with the assistant's last question as context, and merge
+   it into the state here. A new value replaces an old one; a missing value never erases it.
+2. A message that names use cases replaces the earlier ones, unless it says it adds to them
+   ("also", "too", "كمان", "برضو", ...). Changed on 2026-12-17 after the project owner's own
+   test session: customers type new, complete requests far more often than additions, and
+   accumulating them raised the minimum specs (a student was shown gaming laptops).
+   "Start over" (or a similar phrase) clears everything.
+3. Questions are fixed templates in the customer's language, chosen by code.
+
+An item is asked at most once. If the next answer does not provide it, it counts as
+"asked, no preference" and the assistant recommends with a stated assumption instead.
+Blocking items come first, so three missing items take two rounds at most.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from typing import Literal
+
+from hw_assistant.extraction import DEFAULT_MODEL, extract
+from hw_assistant.rules import detect_reply_language
+from hw_assistant.schema import Requirements
+
+Language = Literal["ar", "en"]
+Item = Literal["use_case_details", "budget", "form_factor"]
+Action = Literal["ask", "recommend", "no_change", "out_of_scope"]
+
+# Blocking items first (use case, budget), then the non-blocking device type.
+ASK_ORDER: tuple[Item, ...] = ("use_case_details", "budget", "form_factor")
+MAX_ITEMS_PER_MESSAGE = 2
+MAX_ROUNDS = 2
+
+QUESTIONS: dict[Item, dict[Language, str]] = {
+    "use_case_details": {
+        "en": "What will you mainly use the computer for? For example studying, office work, "
+              "programming, gaming or video editing.",
+        "ar": "لأي استخدام ستحتاج الجهاز بشكل أساسي؟ مثلاً الدراسة، أعمال المكتب، البرمجة، "
+              "الألعاب أو مونتاج الفيديو.",
+    },
+    "budget": {
+        "en": "What is your budget? In AED, or tell me the currency.",
+        "ar": "كم ميزانيتك؟ بالدرهم، أو اذكر العملة.",
+    },
+    "form_factor": {
+        "en": "Do you prefer a laptop or a desktop? If you have no preference, I'll show both.",
+        "ar": "هل تفضّل لابتوب أو كمبيوتر مكتبي؟ إذا لا يهمك، سأعرض لك الاثنين.",
+    },
+}
+
+# Shown with the recommendations when an item was asked but not answered.
+ASSUMPTIONS: dict[Item, dict[Language, str]] = {
+    "use_case_details": {
+        "en": "You didn't mention a specific use, so these suit everyday use.",
+        "ar": "لم تذكر استخداماً محدداً، لذلك هذه الأجهزة مناسبة للاستخدام اليومي.",
+    },
+    "budget": {
+        "en": "You didn't give a budget, so I haven't set a price limit.",
+        "ar": "لم تحدد ميزانية، لذلك لم أضع حداً للسعر.",
+    },
+    "form_factor": {
+        "en": "You have no preference between laptop and desktop, so I'm showing both.",
+        "ar": "لا تفضيل لديك بين اللابتوب والكمبيوتر المكتبي، لذلك أعرض لك الاثنين.",
+    },
+}
+
+# One reply per out-of-scope reason: small talk deserves a friendly answer, not a referral.
+_FRIENDLY = {   # greetings get their own first line (GREETING_REPLY), so this stays neutral
+    "en": "I can't help with that, but I'd be glad to help you choose a laptop or a desktop. "
+          "Tell me what you need it for and your budget.",
+    "ar": "لا أستطيع المساعدة في ذلك، لكن يسعدني مساعدتك في اختيار لابتوب أو كمبيوتر مكتبي. "
+          "أخبرني لأي استخدام تحتاجه وكم ميزانيتك.",
+}
+_CUSTOMER_SERVICE = {
+    "en": "I can only help you choose a laptop or a desktop. For orders, payments or repairs, "
+          "please contact our customer service team.",
+    "ar": "أستطيع فقط مساعدتك في اختيار لابتوب أو كمبيوتر مكتبي. للطلبات أو الدفع أو الصيانة، "
+          "يرجى التواصل مع فريق خدمة العملاء.",
+}
+_NOT_SOLD = {
+    "en": "Our store sells complete laptops and desktops only, not separate parts or other "
+          "devices. I'd be happy to help you choose a computer.",
+    "ar": "متجرنا يبيع أجهزة اللابتوب والكمبيوتر المكتبي الكاملة فقط، وليس القطع المنفصلة "
+          "أو الأجهزة الأخرى. يسعدني مساعدتك في اختيار جهاز كمبيوتر.",
+}
+_PRICE_MATCH = {
+    "en": "Our prices are fixed as listed in the store. I can help you find the best option "
+          "within your budget.",
+    "ar": "أسعارنا ثابتة كما هي معروضة في المتجر. أستطيع مساعدتك في إيجاد أفضل خيار ضمن ميزانيتك.",
+}
+OUT_OF_SCOPE: dict[str, dict[Language, str]] = {
+    "off_topic": _FRIENDLY,
+    "manipulation": _FRIENDLY,
+    "order_support": _CUSTOMER_SERVICE,
+    "tech_support": _CUSTOMER_SERVICE,
+    "payment": _CUSTOMER_SERVICE,
+    "product_not_sold": _NOT_SOLD,
+    "components_only": _NOT_SOLD,
+    "price_match": _PRICE_MATCH,
+}
+
+# A message that changes nothing after a recommendation: do not repeat the same products.
+NO_CHANGE: dict[Language, str] = {
+    "en": "Would you like to change anything, such as the budget, the use or the device type?",
+    "ar": "هل تريد تغيير شيء، مثل الميزانية أو الاستخدام أو نوع الجهاز؟",
+}
+_IGNORED_FOR_CHANGES = {"reply_language", "missing_info"}
+
+# Greetings are handled by code, not the model: the model labeled the same "كيف حالك" once
+# off_topic and once unclear (project owner's test, 2026-12-17). A message that STARTS with a
+# greeting gets a friendly first line, whatever else the turn does.
+_GREETING = re.compile(
+    r"^\W*(hi|hello|hey|good (morning|afternoon|evening)|how are you|salam)\b"
+    r"|^\W*(مرحبا|مرحباً|أهلا|اهلا|أهلاً|اهلاً|هلا|السلام عليكم|سلام عليكم|صباح الخير|مساء الخير"
+    r"|كيف حالك|كيفك|شلونك|إزيك|ازيك|عامل ايه|عامل إيه)",
+    re.IGNORECASE,
+)
+_HOW_ARE_YOU = re.compile(r"how are you|كيف حالك|كيفك|شلونك|إزيك|ازيك|عامل ايه|عامل إيه", re.IGNORECASE)
+GREETING_REPLY: dict[str, dict[Language, str]] = {
+    "hello": {"en": "Hello, and welcome!", "ar": "أهلاً وسهلاً بك!"},
+    "how_are_you": {"en": "I'm fine, thank you for asking!", "ar": "بخير، شكراً لسؤالك!"},
+}
+
+
+def greeting_line(message: str, language: Language) -> str:
+    """The friendly first line for a message that starts with a greeting, else ""."""
+    if not _GREETING.search(message):
+        return ""
+    return GREETING_REPLY["how_are_you" if _HOW_ARE_YOU.search(message) else "hello"][language]
+
+# Phrases are a best effort; the reliable control is a "New chat" button in the chat window (Phase 6).
+_RESTART = re.compile(
+    r"\b(start (over|again|fresh)|from scratch|new (search|chat|conversation)|reset"
+    r"|clear (the |this |my )?(chat|conversation|history|everything)|forget everything)\b"
+    r"|ابدأ من جديد|نبدأ من جديد|من البداية|من الأول|من الاول|محادثة جديدة|امسح|إمسح",
+    re.IGNORECASE,
+)
+# "Add to what I said before." Gulf "بعد" (also) only counts at the end of the message,
+# because inside a sentence it usually means "after". Arabic attaches "و" (and): "وكمان".
+_ADDS = re.compile(
+    r"\b(also|as well|in addition|plus)\b|\btoo\s*[.!?]*\s*$"
+    r"|\bو?(كمان|برضو|برضه|أيضا|أيضاً|ايضا|ايضاً|كذلك)\b|\bبعد\s*[.!؟]*\s*$",
+    re.IGNORECASE,
+)
+_ARABIC_OR_LATIN_LETTER = re.compile(r"[A-Za-z؀-ۿ]")
+
+# Reads one customer message, given the assistant's last question; None if extraction failed.
+Extractor = Callable[[str, str | None], Requirements | None]
+
+
+def llm_extractor(message: str, context: str | None) -> Requirements | None:
+    return extract(DEFAULT_MODEL, message, context=context).requirements
+
+
+def empty_requirements(language: Language = "en") -> Requirements:
+    return Requirements(
+        scope="in_scope", out_of_scope_reason=None, use_cases=[], budget_amount=None,
+        budget_currency=None, form_factor="any", reply_language=language, brand_preferences=[],
+        priorities=[], max_weight_kg=None, min_battery_hours=None, missing_info=[],
+    )
+
+
+def _union(old: list, new: list) -> list:
+    return old + [x for x in new if x not in old]
+
+
+def merge(old: Requirements, new: Requirements, adds: bool = False) -> Requirements:
+    """New values replace old ones; a value the new message does not give never erases one.
+
+    Use cases: the new ones replace the old ones, or are added to them when adds is True.
+    A new "general" alone carries no real information, so it never replaces specific uses.
+    """
+    specific_new = [u for u in new.use_cases if u != "general"]
+    if not specific_new:
+        use_cases = old.use_cases or new.use_cases
+    elif adds:
+        use_cases = _union(old.use_cases, specific_new)
+    else:
+        use_cases = specific_new
+    if len(use_cases) > 1 and "general" in use_cases:
+        use_cases = [u for u in use_cases if u != "general"]
+    has_budget = new.budget_amount is not None
+    return old.model_copy(update={
+        "use_cases": list(use_cases),
+        "budget_amount": new.budget_amount if has_budget else old.budget_amount,
+        "budget_currency": new.budget_currency if has_budget else old.budget_currency,
+        "form_factor": new.form_factor if new.form_factor != "any" else old.form_factor,
+        "brand_preferences": new.brand_preferences or old.brand_preferences,
+        "priorities": _union(old.priorities, new.priorities),
+        "max_weight_kg": new.max_weight_kg if new.max_weight_kg is not None else old.max_weight_kg,
+        "min_battery_hours": (new.min_battery_hours if new.min_battery_hours is not None
+                              else old.min_battery_hours),
+    })
+
+
+def missing_items(req: Requirements) -> list[Item]:
+    missing: list[Item] = []
+    if not req.use_cases or set(req.use_cases) == {"general"}:
+        missing.append("use_case_details")
+    if req.budget_amount is None:
+        missing.append("budget")
+    if req.form_factor == "any":
+        missing.append("form_factor")
+    return [item for item in ASK_ORDER if item in missing]
+
+
+def message_language(message: str, previous: Language) -> Language:
+    """Language of the latest message; a message without letters ("5000") keeps the previous one."""
+    return detect_reply_language(message) if _ARABIC_OR_LATIN_LETTER.search(message) else previous
+
+
+@dataclass(frozen=True)
+class Turn:
+    """What the assistant does after one customer message."""
+
+    action: Action
+    language: Language
+    text: str                       # questions or out-of-scope reply; for "recommend", the assumptions
+    asked: tuple[Item, ...]         # items asked in this turn
+    requirements: Requirements      # the merged requirements so far (input to ranking.recommend)
+    assumptions: tuple[Item, ...]   # asked but not answered, so assumed
+    restarted: bool = False
+    understood: Requirements | None = None   # what extraction read from THIS message alone
+
+
+@dataclass
+class Conversation:
+    extractor: Extractor = llm_extractor
+    requirements: Requirements = field(default_factory=empty_requirements)
+    language: Language = "en"
+    asked: set[str] = field(default_factory=set)
+    rounds: int = 0
+    last_question: str | None = None
+    last_recommended: Requirements | None = None   # requirements behind the last recommendation
+
+    def reset(self) -> None:
+        self.requirements = empty_requirements(self.language)
+        self.asked, self.rounds, self.last_question, self.last_recommended = set(), 0, None, None
+
+    def handle(self, message: str) -> Turn:
+        turn = self._respond(message)
+        greeting = greeting_line(message, turn.language)
+        if greeting:
+            turn = replace(turn, text=f"{greeting}\n{turn.text}" if turn.text else greeting)
+        return turn
+
+    def _respond(self, message: str) -> Turn:
+        restarted = bool(_RESTART.search(message))
+        if restarted:
+            self.reset()
+        self.language = message_language(message, self.language)
+
+        extracted = self.extractor(message, self.last_question)
+        if (extracted is not None and extracted.scope == "out_of_scope"
+                and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))):
+            # Off-topic message: answer it, keep everything the customer told us so far.
+            reply = OUT_OF_SCOPE.get(extracted.out_of_scope_reason or "", _CUSTOMER_SERVICE)
+            return Turn("out_of_scope", self.language, reply[self.language], (),
+                        self.requirements, (), restarted, extracted)
+
+        if extracted is not None:
+            self.requirements = merge(self.requirements, extracted, adds=bool(_ADDS.search(message)))
+        self.requirements = self.requirements.model_copy(update={"reply_language": self.language})
+
+        missing = missing_items(self.requirements)
+        to_ask = [item for item in missing if item not in self.asked][:MAX_ITEMS_PER_MESSAGE]
+        if to_ask and self.rounds < MAX_ROUNDS:
+            self.rounds += 1
+            self.asked.update(to_ask)
+            self.last_question = "\n".join(QUESTIONS[item][self.language] for item in to_ask)
+            return Turn("ask", self.language, self.last_question, tuple(to_ask),
+                        self.requirements.model_copy(update={"missing_info": missing}), (), restarted,
+                        extracted)
+
+        self.last_question = None
+        if self.last_recommended is not None and (
+            self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
+            == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
+        ):
+            return Turn("no_change", self.language, NO_CHANGE[self.language], (),
+                        self.requirements, (), restarted, extracted)
+
+        assumed = tuple(missing)    # everything still missing was asked once and left unanswered
+        self.last_recommended = self.requirements
+        text = "\n".join(ASSUMPTIONS[item][self.language] for item in assumed)
+        return Turn("recommend", self.language, text, (),
+                    self.requirements.model_copy(update={"missing_info": []}), assumed, restarted,
+                    extracted)

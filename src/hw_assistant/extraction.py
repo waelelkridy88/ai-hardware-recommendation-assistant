@@ -14,6 +14,7 @@ from hw_assistant.rules import derive_requirements
 from hw_assistant.schema import LLMExtraction, Requirements
 
 DEFAULT_PROMPT_VERSION = "v4-hybrid"
+DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"  # selected in Phase 1, see ADR-0001
 
 # Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> Western digits.
 # Numbers are normalized in code because small models corrupt non-Western digits.
@@ -166,7 +167,14 @@ def extract(
     message: str,
     num_predict: int = 300,
     prompt_version: str = DEFAULT_PROMPT_VERSION,
+    context: str | None = None,
 ) -> ExtractionResult:
+    """Extract requirements from ONE customer message.
+
+    context: the assistant's previous question, if the message answers it ("5000" means
+    little alone). It is sent as an earlier assistant turn; code-derived fields such as
+    reply_language still look only at the customer's own words.
+    """
     schema = _LLM_SCHEMAS[prompt_version]
     text = normalize(message)
     start = time.perf_counter()
@@ -174,6 +182,7 @@ def extract(
         model=model,
         messages=[
             {"role": "system", "content": PROMPTS[prompt_version]},
+            *([{"role": "assistant", "content": context}] if context else []),
             {"role": "user", "content": text},
         ],
         format=schema.model_json_schema(),

@@ -1,6 +1,7 @@
 import pytest
 
 from hw_assistant.rules import (
+    guard_priorities,
     clean_budget,
     derive_missing_info,
     derive_requirements,
@@ -104,3 +105,20 @@ def test_zero_budget_becomes_missing_budget():
                             "ابغى جهاز لولدي للمدرسة، شي رخيص")
     assert (r.budget_amount, r.budget_currency) == (None, None)
     assert "budget" in r.missing_info
+
+
+@pytest.mark.parametrize("text", [
+    "Need the best gaming PC you have", "a fast laptop for coding", "a powerful desktop",
+    "thin laptop with an RTX 4090", "عايز لابتوب سريع", "أبغى جهاز قوي للألعاب", "أفضل لابتوب للمونتاج",
+    "laptop ma ye3la2sh, sare3", "games at max settings without lag",
+])
+def test_performance_kept_when_customer_asks_for_it(text):
+    assert guard_priorities(["performance", "price"], text) == ["performance", "price"]
+
+
+@pytest.mark.parametrize("text", [
+    "أريد لابتوب للعمل", "عايز جهاز كمبيوتر للعمل على الذكاء الاصطناعي",
+    "I want a laptop for programming within 5000 AED", "laptop for my son, he is a student",
+])
+def test_performance_dropped_when_customer_did_not_ask(text):
+    assert guard_priorities(["performance", "price"], text) == ["price"]

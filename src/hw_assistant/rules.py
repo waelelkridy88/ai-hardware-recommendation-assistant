@@ -50,6 +50,27 @@ def guard_form_factor(form_factor: str, text: str) -> str:
     return form_factor
 
 
+# Words that show the customer asked for speed or power. Without one, the model's
+# "performance" priority is dropped: it tends to add it to almost any request, and it then
+# pushes gaming hardware to the top (found in the project owner's test, 2026-12-17).
+# "best" / "أفضل" count: "the best gaming PC" is a request for performance. Naming a
+# high-end part (RTX 4090, Core i9) counts too.
+_PERFORMANCE_WORDS = re.compile(
+    r"\b(fast(er|est)?|speed|speedy|quick|power(ful)?|performance|perform|high[- ]end|top[- ]end"
+    r"|beast|strong(er|est)?|best|smooth(ly)?|lag|fps|max(imum)? settings|ultra settings"
+    r"|rtx\s*\d{4}|i9|ryzen\s*9|sare3|2awy|a2wa)\b"
+    r"|سريع|سرعة|قوي|قوة|أقوى|اقوى|أداء|اداء|جبار|وحش|أفضل|افضل|أحسن|احسن|يهنج|يعلق|تقطيع|بطيء|بطء",
+    re.IGNORECASE,
+)
+
+
+def guard_priorities(priorities: list[str], text: str) -> list[str]:
+    """Keep "performance" only when the customer's words ask for speed or power."""
+    if "performance" in priorities and not _PERFORMANCE_WORDS.search(text):
+        return [p for p in priorities if p != "performance"]
+    return priorities
+
+
 def resolve_scope(extraction: LLMExtraction, form_factor: str) -> tuple[str, str | None]:
     """A computer request mixed with an unsold item ("a laptop and a printer") stays in scope.
 
@@ -106,6 +127,7 @@ def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
         budget_amount=budget_amount,
         budget_currency=budget_currency,
         form_factor=form_factor,
+        priorities=guard_priorities(extraction.priorities, text),
         reply_language=detect_reply_language(text),
         missing_info=derive_missing_info(scope, extraction.use_cases, budget_amount, form_factor),
     )

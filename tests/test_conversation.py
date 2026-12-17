@@ -1,0 +1,293 @@
+"""Clarification Rule (problem brief, section 3) with a fake extractor: no LLM, no database.
+
+The fake returns the requirements a perfect extraction would give, so these tests check
+only the conversation logic: merging, what is asked, when, and in which language.
+"""
+
+import pytest
+
+from hw_assistant.conversation import (
+    ASSUMPTIONS, GREETING_REPLY, MAX_ITEMS_PER_MESSAGE, NO_CHANGE, MAX_ROUNDS, OUT_OF_SCOPE, QUESTIONS, Conversation,
+    empty_requirements, merge,
+)
+
+
+def req(**fields):
+    return empty_requirements().model_copy(update=fields)
+
+
+class FakeExtractor:
+    """Maps each customer message to fixed requirements; records the context it was given."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.contexts = []
+
+    def __call__(self, message, context):
+        self.contexts.append(context)
+        return self.answers.get(message, req())
+
+
+def chat(answers):
+    fake = FakeExtractor(answers)
+    return Conversation(extractor=fake), fake
+
+
+def test_complete_first_message_recommends_without_questions():
+    c, _ = chat({"gaming laptop, 5000 AED": req(use_cases=["gaming"], budget_amount=5000,
+                                                 budget_currency="AED", form_factor="laptop")})
+    turn = c.handle("gaming laptop, 5000 AED")
+    assert turn.action == "recommend" and turn.assumptions == () and c.rounds == 0
+
+
+def test_vague_request_asks_blocking_items_first_then_device_type():
+    c, _ = chat({"programming, 4000": req(use_cases=["programming"], budget_amount=4000,
+                                          budget_currency="AED")})
+    first = c.handle("hi")
+    assert first.action == "ask" and first.asked == ("use_case_details", "budget")
+    second = c.handle("programming, 4000")
+    assert second.action == "ask" and second.asked == ("form_factor",)
+    third = c.handle("either is fine")
+    assert third.action == "recommend" and third.assumptions == ("form_factor",)
+    assert third.text == ASSUMPTIONS["form_factor"]["en"]
+
+
+def test_never_more_than_two_items_per_message_or_two_rounds():
+    c, _ = chat({})
+    turns = [c.handle(m) for m in ("hello", "hmm", "not sure", "ok")]
+    assert all(len(t.asked) <= MAX_ITEMS_PER_MESSAGE for t in turns)
+    assert c.rounds == MAX_ROUNDS
+    assert [t.action for t in turns] == ["ask", "ask", "recommend", "no_change"]
+    assert turns[2].assumptions == ("use_case_details", "budget", "form_factor")
+
+
+def test_unanswered_item_is_never_asked_again():
+    c, _ = chat({"a laptop for gaming": req(use_cases=["gaming"], form_factor="laptop")})
+    assert c.handle("a laptop for gaming").asked == ("budget",)
+    turn = c.handle("I don't know")
+    assert turn.action == "recommend" and turn.assumptions == ("budget",)
+    assert turn.requirements.budget_amount is None   # no invented budget
+
+
+def test_missing_value_never_erases_and_new_value_replaces():
+    old = req(use_cases=["gaming"], budget_amount=5000, budget_currency="AED", form_factor="laptop",
+              max_weight_kg=2.0)
+    assert merge(old, req()) == old
+    new = merge(old, req(budget_amount=2000, budget_currency="USD"))
+    assert (new.budget_amount, new.budget_currency) == (2000, "USD")
+    assert new.form_factor == "laptop" and new.max_weight_kg == 2.0
+
+
+def test_new_use_cases_replace_unless_the_message_adds():
+    merged = merge(req(use_cases=["general"]), req(use_cases=["programming"]))
+    assert merged.use_cases == ["programming"]
+    assert merge(merged, req(use_cases=["gaming"])).use_cases == ["gaming"]
+    assert merge(merged, req(use_cases=["gaming"]), adds=True).use_cases == ["programming", "gaming"]
+
+
+def test_general_alone_never_replaces_a_specific_use():
+    assert merge(req(use_cases=["gaming"]), req(use_cases=["general"])).use_cases == ["gaming"]
+
+
+@pytest.mark.parametrize("message", [
+    "I also want to edit videos", "and gaming too", "gaming as well", "وكمان ألعاب", "برضو للألعاب",
+    "أريده للألعاب أيضاً", "أبي ألعب بعد",
+])
+def test_add_words_keep_earlier_use_cases(message):
+    c, _ = chat({"programming laptop 5000": req(use_cases=["programming"], budget_amount=5000,
+                                                budget_currency="AED", form_factor="laptop"),
+                 message: req(use_cases=["gaming"])})
+    c.handle("programming laptop 5000")
+    assert c.handle(message).requirements.use_cases == ["programming", "gaming"]
+
+
+@pytest.mark.parametrize("message", [
+    "let's start over", "clear the conversation open new one", "new chat please", "reset",
+    "ابدأ من جديد", "خلينا نبدأ من الأول", "امسح المحادثة", "محادثة جديدة",
+])
+def test_restart_phrases(message):
+    c, _ = chat({"gaming laptop 5000": req(use_cases=["gaming"], budget_amount=5000,
+                                           budget_currency="AED", form_factor="laptop")})
+    c.handle("gaming laptop 5000")
+    assert c.handle(message).restarted
+
+
+@pytest.mark.parametrize("message", ["a laptop to play games after work", "عايز لابتوب بعد ما أتخرج",
+                                     "it's too expensive", "clear screen for design"])
+def test_ordinary_sentences_neither_add_nor_restart(message):
+    c, _ = chat({"programming laptop 5000": req(use_cases=["programming"], budget_amount=5000,
+                                                budget_currency="AED", form_factor="laptop"),
+                 message: req(use_cases=["gaming"])})
+    c.handle("programming laptop 5000")
+    turn = c.handle(message)
+    assert not turn.restarted and turn.requirements.use_cases == ["gaming"]
+
+
+def test_project_owner_session_2026_12_17():
+    """Regression: the project owner's own interactive session that exposed the accumulation bug.
+
+    Extractions are what the model returned in that session (the AI message is left out: what
+    the model read from it is checked separately). Before the fix the use cases grew to
+    programming + office + study + gaming, and a student asking for a study laptop under
+    4,000 AED was shown gaming laptops.
+    """
+    laptop = dict(form_factor="laptop")
+    session = [
+        ("I want laptop for programming within 5000 AED",
+         req(use_cases=["programming"], budget_amount=5000, budget_currency="AED", **laptop), ["programming"]),
+        ("أريد لابتوب للعمل في حدود 5000 درهم",
+         req(use_cases=["office"], budget_amount=5000, budget_currency="AED", **laptop), ["office"]),
+        ("أبغى لابتوب لإبني الطلب", req(use_cases=["study"], **laptop), ["study"]),
+        ("عاوز لابتوب للدراسة أقل من 4000 درهم",
+         req(use_cases=["study"], budget_amount=4000, budget_currency="AED", **laptop), ["study"]),
+        ("الميزانية 5000", req(budget_amount=5000, budget_currency="AED"), ["study"]),
+        ("6000", req(budget_amount=6000, budget_currency="AED"), ["study"]),
+        ("للألعاب", req(use_cases=["gaming"]), ["gaming"]),
+        ("Hi, I need a new computer", req(use_cases=["general"]), ["gaming"]),
+        ("clear the conversation open new one", req(), []),
+    ]
+    c, _ = chat({message: extracted for message, extracted, _ in session})
+    turns = [c.handle(message) for message, _, _ in session]
+    assert [t.requirements.use_cases for t in turns] == [expected for _, _, expected in session]
+    assert turns[3].requirements.budget_amount == 4000 and turns[3].action == "recommend"
+    assert turns[-1].restarted and turns[-1].action == "ask"
+
+
+def test_budget_change_after_recommendation_recommends_again():
+    full = req(use_cases=["gaming"], budget_amount=5000, budget_currency="AED", form_factor="laptop")
+    c, _ = chat({"first": full, "actually make it 6000": req(budget_amount=6000, budget_currency="AED")})
+    c.handle("first")
+    turn = c.handle("actually make it 6000")
+    assert turn.action == "recommend" and turn.requirements.budget_amount == 6000
+    assert turn.requirements.use_cases == ["gaming"]
+
+
+def test_reply_language_follows_latest_message_but_numbers_keep_it():
+    c, _ = chat({})
+    assert c.handle("ابغى لابتوب").language == "ar"
+    turn = c.handle("5000")
+    assert turn.language == "ar" and turn.text == QUESTIONS["form_factor"]["ar"]
+    assert c.handle("for programming please").language == "en"
+
+
+def test_questions_are_in_the_customer_language():
+    c, _ = chat({})
+    turn = c.handle("أريد جهاز")
+    assert turn.text == QUESTIONS["use_case_details"]["ar"] + "\n" + QUESTIONS["budget"]["ar"]
+
+
+def test_extractor_gets_the_last_question_as_context():
+    c, fake = chat({})
+    first = c.handle("I need a computer")
+    c.handle("4000")
+    assert fake.contexts == [None, first.text]
+
+
+def test_out_of_scope_message_keeps_the_conversation():
+    known = req(use_cases=["gaming"], budget_amount=5000, budget_currency="AED")
+    c, _ = chat({"gaming, 5000": known, "where is my order?": req(scope="out_of_scope",
+                                                                   out_of_scope_reason="order_support")})
+    c.handle("gaming, 5000")
+    rounds = c.rounds
+    turn = c.handle("where is my order?")
+    assert turn.action == "out_of_scope" and turn.text == OUT_OF_SCOPE["order_support"]["en"]
+    assert c.requirements.budget_amount == 5000 and c.rounds == rounds
+
+
+def test_start_over_clears_everything():
+    c, _ = chat({"gaming laptop 5000": req(use_cases=["gaming"], budget_amount=5000,
+                                           budget_currency="AED", form_factor="laptop")})
+    c.handle("gaming laptop 5000")
+    turn = c.handle("let's start over")
+    assert turn.restarted and turn.action == "ask"
+    assert turn.requirements.use_cases == [] and turn.requirements.budget_amount is None
+    assert turn.asked == ("use_case_details", "budget") and c.rounds == 1
+
+
+def test_failed_extraction_does_not_lose_known_values():
+    c = Conversation(extractor=lambda message, context: None)
+    c.requirements = req(use_cases=["study"], budget_amount=2500, budget_currency="AED")
+    turn = c.handle("???")
+    assert turn.requirements.use_cases == ["study"] and turn.requirements.budget_amount == 2500
+
+
+def test_how_are_you_after_a_recommendation_is_friendly_and_keeps_the_conversation():
+    c, _ = chat({"office laptop 4000": req(use_cases=["office"], budget_amount=4000,
+                                           budget_currency="AED", form_factor="laptop"),
+                 "كيف حالك": req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    c.handle("office laptop 4000")
+    turn = c.handle("كيف حالك")
+    assert turn.action == "no_change"
+    assert turn.text == GREETING_REPLY["how_are_you"]["ar"] + "\n" + NO_CHANGE["ar"]
+    assert c.requirements.budget_amount == 4000
+
+
+def test_off_topic_without_a_greeting_gets_the_friendly_redirect():
+    c, _ = chat({"what's the weather today?": req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    turn = c.handle("what's the weather today?")
+    assert turn.action == "out_of_scope" and turn.text == OUT_OF_SCOPE["off_topic"]["en"]
+
+
+def test_every_out_of_scope_reason_has_a_reply_in_both_languages():
+    from typing import get_args
+    from hw_assistant.schema import OutOfScopeReason
+    for reason in get_args(OutOfScopeReason):
+        assert set(OUT_OF_SCOPE[reason]) == {"ar", "en"}
+
+
+def test_nothing_new_after_a_recommendation_does_not_repeat_it():
+    """Project owner's session, 2026-12-17: "تمام" repeated the same three products."""
+    c, _ = chat({"office laptop 4000": req(use_cases=["office"], budget_amount=4000,
+                                           budget_currency="AED", form_factor="laptop"),
+                 "تمام": req(scope="unclear"),
+                 "make it 5000": req(budget_amount=5000, budget_currency="AED")})
+    assert c.handle("office laptop 4000").action == "recommend"
+    turn = c.handle("تمام")
+    assert turn.action == "no_change" and turn.text == NO_CHANGE["ar"]
+    assert c.handle("make it 5000").action == "recommend"   # a real change recommends again
+
+
+@pytest.mark.parametrize("model_reading", [
+    req(scope="unclear"), req(scope="out_of_scope", out_of_scope_reason="off_topic"),
+])
+def test_greeting_alone_always_gets_the_same_friendly_start(model_reading):
+    """The model labeled "كيف حالك" once unclear and once off_topic; the reply must not depend on it."""
+    c, _ = chat({"كيف حالك": model_reading})
+    turn = c.handle("كيف حالك")
+    assert turn.action == "ask" and turn.asked == ("use_case_details", "budget")
+    assert turn.text.startswith(GREETING_REPLY["how_are_you"]["ar"] + "\n" + QUESTIONS["use_case_details"]["ar"])
+
+
+def test_greeting_does_not_reach_the_extraction_context():
+    c, fake = chat({})
+    c.handle("hello")
+    c.handle("4000")
+    assert not fake.contexts[1].startswith(GREETING_REPLY["hello"]["en"])
+
+
+def test_greeting_with_a_full_request_recommends_with_a_friendly_line():
+    c, _ = chat({"Hi, gaming laptop 5000 AED": req(use_cases=["gaming"], budget_amount=5000,
+                                                   budget_currency="AED", form_factor="laptop")})
+    turn = c.handle("Hi, gaming laptop 5000 AED")
+    assert turn.action == "recommend" and turn.text == GREETING_REPLY["hello"]["en"]
+
+
+def test_greeting_with_a_real_out_of_scope_request_is_still_out_of_scope():
+    c, _ = chat({"hello, where is my order?": req(scope="out_of_scope", out_of_scope_reason="order_support")})
+    turn = c.handle("hello, where is my order?")
+    assert turn.action == "out_of_scope"
+    assert turn.text == GREETING_REPLY["hello"]["en"] + "\n" + OUT_OF_SCOPE["order_support"]["en"]
+
+
+@pytest.mark.parametrize("message", ["السلام عليكم", "هلا والله", "شلونك", "ازيك", "مرحبا", "Good morning", "hey there"])
+def test_greeting_phrases(message):
+    c, _ = chat({})
+    assert c.handle(message).text.split("\n")[0] in {
+        GREETING_REPLY[k][lang] for k in GREETING_REPLY for lang in ("ar", "en")}
+
+
+@pytest.mark.parametrize("message", ["laptop for hiking trips", "this laptop, how fast is it?", "أهم شيء البطارية"])
+def test_non_greetings_get_no_greeting_line(message):
+    c, _ = chat({})
+    assert c.handle(message).text.split("\n")[0] not in {
+        GREETING_REPLY[k][lang] for k in GREETING_REPLY for lang in ("ar", "en")}

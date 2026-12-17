@@ -70,3 +70,17 @@ def test_no_two_products_with_same_make_and_model():
 def test_top_n_is_respected():
     many = [product(model=f"M{i}", price=3000 + i) for i in range(10)]
     assert len(rank(many, CRITERIA, [])) == 3
+
+
+def test_performance_ignores_the_gpu_when_the_job_does_not_need_one():
+    office = SearchCriteria(
+        product_type="laptop", max_price_aed=Decimal(4000),
+        minimum=Specs(cpu_tier=1, gpu_tier=1, ram_gb=8, storage_gb=256),
+        recommended=Specs(cpu_tier=2, gpu_tier=1, ram_gb=16, storage_gb=256),
+        max_weight_kg=None,
+    )
+    ultrabook = product(model="Swift", cpu=3, gpu=2, price=3300, weight=1.3)
+    gaming = product(model="Victus", cpu=3, gpu=3, price=3299, weight=2.3)
+    assert rank([gaming, ultrabook], office, ["performance"]) == [gaming, ultrabook]   # tie on CPU: cheaper
+    faster_cpu = product(model="Slim 5", cpu=4, gpu=2, price=3500)
+    assert rank([gaming, faster_cpu], office, ["performance"])[0] == faster_cpu
