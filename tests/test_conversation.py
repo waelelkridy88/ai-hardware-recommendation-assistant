@@ -291,3 +291,32 @@ def test_non_greetings_get_no_greeting_line(message):
     c, _ = chat({})
     assert c.handle(message).text.split("\n")[0] not in {
         GREETING_REPLY[k][lang] for k in GREETING_REPLY for lang in ("ar", "en")}
+
+
+@pytest.mark.parametrize("message", [
+    "عاةو واحد كمان للشغل في حدود 4000", "عايز واحد تاني للدراسة", "أبي لابتوب ثاني للشغل",
+    "I need another one for work", "one more for my daughter, for school", "a second laptop for office",
+])
+def test_another_device_is_a_new_request_not_an_addition(message):
+    c, _ = chat({"gaming laptop 5000": req(use_cases=["gaming"], budget_amount=5000,
+                                           budget_currency="AED", form_factor="laptop"),
+                 message: req(use_cases=["office"])})
+    c.handle("gaming laptop 5000")
+    assert c.handle(message).requirements.use_cases == ["office"]
+
+
+def test_project_owner_session_one_more_for_work():
+    """Regression, 2026-12-17: "one more for work" was merged as gaming + office, so an office
+    customer at 4,000 AED was shown gaming laptops."""
+    c, _ = chat({
+        "I want a laptop for gamming": req(use_cases=["gaming"], form_factor="laptop"),
+        "5000": req(budget_amount=5000, budget_currency="AED"),
+        "عاةو واحد كمان للشغل في حدود 4000": req(use_cases=["office"], budget_amount=4000,
+                                                   budget_currency="AED"),
+    })
+    assert c.handle("I want a laptop for gamming").asked == ("budget",)
+    assert c.handle("5000").action == "recommend"
+    turn = c.handle("عاةو واحد كمان للشغل في حدود 4000")
+    assert turn.action == "recommend" and turn.language == "ar"
+    assert turn.requirements.use_cases == ["office"] and turn.requirements.budget_amount == 4000
+    assert turn.requirements.form_factor == "laptop"   # "one more" of the same device type

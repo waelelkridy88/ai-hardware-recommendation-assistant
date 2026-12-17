@@ -127,6 +127,12 @@ GREETING_REPLY: dict[str, dict[Language, str]] = {
 }
 
 
+def adds_to_previous(message: str) -> bool:
+    """True when the message adds use cases to the earlier ones ("also gaming"), not when it
+    asks for another device ("one more for work")."""
+    return bool(_ADDS.search(message)) and not _ANOTHER_DEVICE.search(message)
+
+
 def greeting_line(message: str, language: Language) -> str:
     """The friendly first line for a message that starts with a greeting, else ""."""
     if not _GREETING.search(message):
@@ -142,6 +148,15 @@ _RESTART = re.compile(
 )
 # "Add to what I said before." Gulf "بعد" (also) only counts at the end of the message,
 # because inside a sentence it usually means "after". Arabic attaches "و" (and): "وكمان".
+# "Another device" ("واحد كمان", "one more"): a second, separate request, so its use cases
+# replace the earlier ones even though it contains an add word such as "كمان" (project owner's
+# test, 2026-12-17: "عاوز واحد كمان للشغل" turned an office request into gaming + office).
+_ANOTHER_DEVICE = re.compile(
+    r"\b(another (one|laptop|computer|desktop|pc|device)|one more|a second (one|laptop|computer|desktop|pc))\b"
+    r"|واحد كمان|كمان واحد|واحد تاني|واحد ثاني|واحد آخر|واحد اخر|واحدة كمان|واحدة تانية|واحدة ثانية"
+    r"|(جهاز|لابتوب|كمبيوتر) (تاني|ثاني|آخر|اخر|كمان)",
+    re.IGNORECASE,
+)
 _ADDS = re.compile(
     r"\b(also|as well|in addition|plus)\b|\btoo\s*[.!?]*\s*$"
     r"|\bو?(كمان|برضو|برضه|أيضا|أيضاً|ايضا|ايضاً|كذلك)\b|\bبعد\s*[.!؟]*\s*$",
@@ -264,7 +279,7 @@ class Conversation:
                         self.requirements, (), restarted, extracted)
 
         if extracted is not None:
-            self.requirements = merge(self.requirements, extracted, adds=bool(_ADDS.search(message)))
+            self.requirements = merge(self.requirements, extracted, adds=adds_to_previous(message))
         self.requirements = self.requirements.model_copy(update={"reply_language": self.language})
 
         missing = missing_items(self.requirements)
