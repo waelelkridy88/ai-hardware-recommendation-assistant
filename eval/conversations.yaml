@@ -1,0 +1,163 @@
+# Multi-turn conversation scenarios (Phase 5, step C).
+#
+# Run with the real LLM: uv run eval/run_conversation_eval.py
+#
+# Each turn lists only what it expects; a key that is left out is not checked. A list value
+# means "any of these" (for example action: [ask, recommend]). Keys:
+#   action          ask | recommend | no_change | out_of_scope
+#   asked           items asked in this turn (use_case_details, budget, form_factor)
+#   use_cases       the merged use cases after this turn (order ignored)
+#   budget_aed      the merged budget, converted to AED (null = no budget)
+#   form_factor     laptop | desktop | any
+#   ranking_status  ok | over_budget_only | no_match | brand_not_available
+#   restarted       true when the turn starts over
+#   language        reply language; defaults to the conversation's language
+#
+# Checked on EVERY turn, without being listed: reply language of all assistant text,
+# at most 2 items per question and 2 rounds, and for recommendations that every product
+# exists in the database with the same price and stock, and follows the budget rule.
+#
+# Sessions 6 to 8 are the project owner's own interactive tests (2026-12-17) that found bugs.
+
+- id: 1
+  title: Vague start, answers over two rounds
+  language: en
+  turns:
+    - customer: Hi, I need a new computer
+      expect: {action: ask, asked: [use_case_details, budget]}
+    - customer: Mostly programming, around 4000 dirhams
+      expect: {action: ask, asked: [form_factor], use_cases: [programming], budget_aed: 4000}
+    - customer: A laptop please
+      expect: {action: recommend, form_factor: laptop, use_cases: [programming], ranking_status: ok}
+
+- id: 2
+  title: Arabic, customer does not know the budget
+  language: ar
+  turns:
+    - customer: ابغى لابتوب للألعاب
+      expect: {action: ask, asked: [budget], use_cases: [gaming], form_factor: laptop}
+    - customer: والله ما أدري
+      expect: {action: recommend, budget_aed: null, ranking_status: ok}
+
+- id: 3
+  title: Customer changes their mind after the recommendations
+  language: en
+  turns:
+    - customer: Gaming laptop for 5000 AED
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 5000, form_factor: laptop}
+    - customer: Actually my budget is 6000
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 6000}
+    - customer: I also want to edit videos
+      expect: {action: recommend, use_cases: [gaming, video_editing], budget_aed: 6000}
+
+- id: 4
+  title: Off-topic question in the middle
+  language: en
+  turns:
+    - customer: I want a laptop for university
+      expect: {action: ask, asked: [budget], use_cases: [study], form_factor: laptop}
+    - customer: Where is my order? I ordered last week
+      expect: {action: out_of_scope, use_cases: [study]}
+    - customer: About 2500 AED
+      expect: {action: recommend, use_cases: [study], budget_aed: 2500, ranking_status: ok}
+
+- id: 5
+  title: Start over
+  language: en
+  turns:
+    - customer: Desktop for video editing, 8000 AED
+      expect: {action: recommend, use_cases: [video_editing], form_factor: desktop}
+    - customer: Let's start over
+      expect: {restarted: true, action: ask, asked: [use_case_details, budget], use_cases: []}
+    - customer: A laptop for my son, he is a student, 2500 AED
+      expect: {action: recommend, use_cases: [study], budget_aed: 2500, form_factor: laptop}
+
+- id: 6
+  title: Project owner's session 1 - a series of new requests
+  language: en
+  turns:
+    - customer: I want laptop for programming within 5000 AED
+      expect: {action: recommend, use_cases: [programming], budget_aed: 5000, form_factor: laptop}
+    - customer: أريد لابتوب للعمل في حدود 5000 درهم
+      expect: {action: recommend, use_cases: [office], budget_aed: 5000, language: ar}
+    - customer: أبغى لابتوب لإبني الطلب
+      expect: {action: recommend, use_cases: [study], budget_aed: 5000, language: ar}
+    - customer: عاوز لابتوب للدراسة أقل من 4000 درهم
+      expect: {action: recommend, use_cases: [study], budget_aed: 4000, language: ar}
+    - customer: عايز جهاز كمبيوتر للعمل على الذكاء الإطصناعي
+      expect: {action: recommend, use_cases: [programming], budget_aed: 4000, language: ar}
+    - customer: الميزانية 5000
+      expect: {action: recommend, use_cases: [programming], budget_aed: 5000, language: ar}
+    - customer: "6000"
+      expect: {action: recommend, budget_aed: 6000, language: ar}
+    - customer: للألعاب
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 6000, language: ar}
+    - customer: Hi, I need a new computer
+      expect: {action: no_change, use_cases: [gaming]}
+    - customer: clear the conversation open new one
+      expect: {restarted: true, action: ask, use_cases: []}
+
+- id: 7
+  title: Project owner's session 2 - small talk and "ok"
+  language: ar
+  turns:
+    - customer: أريد لابتوب للعمل
+      expect: {action: ask, asked: [budget], use_cases: [office], form_factor: laptop}
+    - customer: 4000 درهم
+      expect: {action: recommend, use_cases: [office], budget_aed: 4000, ranking_status: ok}
+    - customer: كيف حالك
+      expect: {action: [no_change, out_of_scope], use_cases: [office], budget_aed: 4000}
+    - customer: تمام
+      expect: {action: no_change, use_cases: [office]}
+
+- id: 8
+  title: Project owner's session 3 - "one more for work"
+  language: en
+  turns:
+    - customer: I want a laptop for gamming
+      expect: {action: ask, asked: [budget], use_cases: [gaming], form_factor: laptop}
+    - customer: "5000"
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 5000}
+    - customer: عاةو واحد كمان للشغل في حدود 4000
+      expect: {action: recommend, use_cases: [office], budget_aed: 4000, form_factor: laptop, language: ar}
+
+- id: 9
+  title: Arabic greeting first, no device preference
+  language: ar
+  turns:
+    - customer: السلام عليكم
+      expect: {action: ask, asked: [use_case_details, budget]}
+    - customer: للبرمجة وميزانيتي 6000 درهم
+      expect: {action: ask, asked: [form_factor], use_cases: [programming], budget_aed: 6000}
+    - customer: ما يفرق
+      expect: {action: recommend, form_factor: any, ranking_status: ok}
+
+- id: 10
+  title: Budget in US dollars
+  language: en
+  turns:
+    - customer: I edit 4K videos for YouTube, my budget is $2000
+      expect: {action: ask, asked: [form_factor], use_cases: [video_editing], budget_aed: 7345}
+    - customer: A desktop
+      expect: {action: recommend, form_factor: desktop, budget_aed: 7345, ranking_status: ok}
+
+- id: 11
+  title: Budget too low for gaming
+  language: en
+  turns:
+    - customer: I want a gaming laptop for new games, budget 2000 AED
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 2000, ranking_status: no_match}
+
+- id: 12
+  title: Light laptop for travel, Egyptian Arabic
+  language: ar
+  turns:
+    - customer: عايز لابتوب خفيف للشغل والسفر، أقل من 1.3 كيلو، الميزانية 6000 درهم
+      expect: {action: recommend, use_cases: [office], budget_aed: 6000, form_factor: laptop, ranking_status: ok}
+
+- id: 13
+  title: Arabizi gaming request
+  language: ar
+  turns:
+    - customer: 3ayez laptop lel gaming w el budget 3500 dirham
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 3500, form_factor: laptop, ranking_status: ok}

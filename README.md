@@ -63,13 +63,15 @@ flowchart TD
 | 2. Catalog database | Schema and a realistic sample catalog in AED | Done |
 | 3. Requirement mapping | Use-case-to-specification rules | Done |
 | 4. Search and ranking | Filtering, fit scoring, over-budget rule, top 3 | Done |
-| 5. Orchestration and API | Conversation state, clarifying questions, explanations | Planned |
-| 6. Chat interface | Mock store page with an Arabic (RTL) and English chat widget | Planned |
+| 5. Conversation | Conversation state, clarifying questions, grounded explanations | Done |
+| 6. Chat interface | API, streaming, mock store page with an Arabic (RTL) and English chat widget | Planned |
 | 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | Planned |
 
 No quality numbers are claimed until they are measured against the evaluation set.
 
 Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, prompt `v4-hybrid`): 29 of 32 main scenarios and 11 of 12 hold-out scenarios fully correct, about 24 seconds per extraction on the CPU. See [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md) and [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md).
+
+Phase 5 result (full conversations, real model end to end, `eval/conversations.yaml`): 13 of 13 conversations (39 messages) fully correct, 100% reply-language consistency, and all 67 recommended products matched the database (price, stock, budget rule), in one run. A recommendation takes about 30 seconds on the CPU (19 s extraction, 11 s explanation), so the 10-second first-words target needs streaming in Phase 6. See [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md).
 
 ## Lessons so far
 
@@ -79,6 +81,9 @@ Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, pr
 - **Unconstrained models invent products and stores.** Free-form answers named non-existent shops and guessed prices. Grounding in the catalog is a requirement, not an option.
 - **Let code own what code can decide.** Prompt rules for reply language, missing information and form factor fixed one case and broke another. Moving those fields into tested Python rules lifted full-scenario accuracy from 17 to 29 of 32.
 - **Test the test.** Some expected answers were judgment calls. A hold-out set of unseen messages checks that prompt changes generalize instead of memorizing the test set.
+- **Real users break assumptions that unit tests confirm.** The project owner's own chat sessions found five design flaws in a day (use cases piling up, "one more" read as "also", an invented performance priority, cold replies to small talk, repeated product lists). Each one is now a regression test.
+- **Structure beats prompt wording.** Asking the model not to exaggerate weaknesses reduced it; removing weaknesses from its input and writing the note in code removed it.
+- **Measure on the real hardware before deciding.** Explaining three products looked best on paper and took 67–88 seconds on the CPU.
 - **Silent defaults hide failures.** Optional fields in the JSON schema let the model skip the budget, and Pydantic quietly filled in `None`. All fields are now required, even the nullable ones.
 
 ## Repository layout
@@ -97,6 +102,9 @@ eval/
   scenarios.yaml          32 evaluation scenarios with expected extraction results
   holdout.yaml            12 unseen scenarios to check that prompt changes generalize
   run_extraction_eval.py  evaluation harness (scores each field, saves raw results)
+  conversations.yaml      13 multi-turn conversations, including the project owner's test sessions
+  run_conversation_eval.py  full conversations with the real model, checked turn by turn
+  run_explanation_eval.py   fixed cases to compare explanation prompt versions
 src/hw_assistant/
   schema.py               Requirements (full) and LLMExtraction (what the LLM fills)
   extraction.py           system prompts by version, Ollama call
@@ -104,9 +112,12 @@ src/hw_assistant/
   catalog.py              read-only catalog access (PostgreSQL, parameterized queries)
   matching.py             needs to hardware: requirements to catalog search criteria
   ranking.py              search and ranking: best 3 products, with the facts that justify them
+  conversation.py         conversation state, clarifying questions, phrase rules (Clarification Rule)
+  explanation.py          grounded explanations: LLM for the top product, validator, templates
 tests/                    unit tests, catalog database tests, persona coverage, ranking eval (pytest)
 scripts/
   try_recommendations.py  hands-on demo: 5 customers through the whole pipeline
+  try_conversation.py     hands-on chat: scripted conversations or --interactive
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -146,6 +157,19 @@ See the recommendations for 5 sample customers (add `--with-llm` to extract the 
 uv run scripts/try_recommendations.py
 ```
 
+Chat with the assistant in the terminal (each message takes about 20 seconds for extraction, plus about 13 seconds when it explains a recommendation):
+
+```powershell
+uv run scripts/try_conversation.py --interactive
+```
+
+Evaluate full conversations and compare explanation prompts (about 20 minutes and 5 minutes):
+
+```powershell
+uv run eval/run_conversation_eval.py
+uv run eval/run_explanation_eval.py
+```
+
 ## Documents
 
 - [Problem brief](docs/phase-0-discovery/problem-brief.md): customer, personas, scope, success criteria
@@ -153,6 +177,7 @@ uv run scripts/try_recommendations.py
 - [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md): local LLM runtime on a CPU-only laptop
 - [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md): hybrid extraction, LLM fields plus deterministic rules
 - [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md): catalog database on native PostgreSQL 17
+- [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md): conversation logic in code, grounded explanations for the top product
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright

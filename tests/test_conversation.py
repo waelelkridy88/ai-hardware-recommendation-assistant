@@ -320,3 +320,20 @@ def test_project_owner_session_one_more_for_work():
     assert turn.action == "recommend" and turn.language == "ar"
     assert turn.requirements.use_cases == ["office"] and turn.requirements.budget_amount == 4000
     assert turn.requirements.form_factor == "laptop"   # "one more" of the same device type
+
+
+@pytest.mark.parametrize("message", ["ما يفرق", "مش فارقة معايا", "عادي", "الاثنين", "doesn't matter",
+                                     "either is fine", "whatever", "no preference"])
+def test_no_preference_answer_is_not_out_of_scope(message):
+    """Conversation eval #9 (2026-12-18): the model labeled "ما يفرق" off_topic after the
+    device-type question, and the assistant refused instead of recommending."""
+    c, _ = chat({"programming 6000": req(use_cases=["programming"], budget_amount=6000, budget_currency="AED"),
+                 message: req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    assert c.handle("programming 6000").asked == ("form_factor",)
+    turn = c.handle(message)
+    assert turn.action == "recommend" and turn.assumptions == ("form_factor",)
+
+
+def test_no_preference_phrase_without_a_pending_question_stays_out_of_scope():
+    c, _ = chat({"whatever, tell me a joke": req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    assert c.handle("whatever, tell me a joke").action == "out_of_scope"

@@ -144,7 +144,7 @@ Rules:
 
 - Backend code decides *what* to ask, from the extraction's `missing_info` field. The LLM only reads the customer's answer.
 - Questions are fixed templates in Arabic and English, chosen by code, in the customer's reply language. Several missing items are asked together in one message, at most two items per message.
-- At most two rounds of clarifying questions. After that, the assistant recommends with stated assumptions (for example, "assuming a budget up to 4,000 AED").
+- At most two rounds of clarifying questions. After that, the assistant recommends with stated assumptions. An assumption never invents a value: without a budget there is no price limit, and the reply says so (see decision #9).
 - An answer such as "I don't know" or "any" is recorded as "asked, no preference" and is never asked again.
 - A new answer replaces an earlier value; a missing value never erases a known one.
 - Implemented in Phase 5 (conversation state and orchestration); Phase 1 already provides `missing_info`.
@@ -289,6 +289,8 @@ Therefore:
 | 6 | How does the customer give missing details (device type, budget)? | By typing freely in the chat; no quick-reply buttons. See the Clarification Rule in §3. |
 | 7 | Which exchange rates convert budgets to AED? | Fixed rates in `config/use_case_rules.yaml`: USD 3.6725 (peg), 1 AED = 14 EGP (decided 2026-12-16, to be reviewed periodically). A currency without a rate is not guessed: the assistant asks for an AED amount. |
 | 8 | What if no product fits the lowest persona budget (1,500 AED student; the cheapest product is 1,599 AED)? | No catalog change. The over-budget rule (§4, criterion 9) shows one clearly labeled product up to 15% over budget. Implemented in Phase 4. |
+| 9 | What does the assistant assume when the customer does not give a budget? | No price limit, stated in the reply ("You didn't give a budget, so I haven't set a price limit"). An invented default budget would be a guess the customer never made (decided 2026-12-17, Phase 5). |
+| 10 | When does a new message replace the earlier use cases? | Always, unless it adds to them ("also", "كمان"); "one more" / "واحد كمان" is a new request. Found in the project owner's test sessions (2026-12-17); see ADR-0004. |
 
 ### Remaining Open Questions
 

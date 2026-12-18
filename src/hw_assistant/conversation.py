@@ -127,6 +127,18 @@ GREETING_REPLY: dict[str, dict[Language, str]] = {
 }
 
 
+# "No preference" answers to a pending question. The model labeled "ما يفرق" (doesn't matter)
+# off_topic in the conversation eval (2026-12-18), so the assistant refused instead of showing
+# both device types. While a question is pending, these count as "asked, no preference".
+_NO_PREFERENCE = re.compile(
+    r"\b(doesn'?t matter|does not matter|don'?t mind|no preference|either( one| is fine)?|any( one| is fine)?"
+    r"|whatever|both|not sure|i don'?t know|no idea|up to you)\b"
+    r"|ما يفرق|ما تفرق|مش فارق|مش فارقة|مو فارق|ما يهم|مش مهم|مو مهم|عادي|أي واحد|اي واحد|أي شي|اي شي"
+    r"|أي حاجة|اي حاجة|الاثنين|الاتنين|ما أدري|ما ادري|مش عارف|لا أعرف|ما اعرف|ما عندي فكرة|على راحتك",
+    re.IGNORECASE,
+)
+
+
 def adds_to_previous(message: str) -> bool:
     """True when the message adds use cases to the earlier ones ("also gaming"), not when it
     asks for another device ("one more for work")."""
@@ -272,7 +284,8 @@ class Conversation:
 
         extracted = self.extractor(message, self.last_question)
         if (extracted is not None and extracted.scope == "out_of_scope"
-                and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))):
+                and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
+                and not (self.last_question and _NO_PREFERENCE.search(message))):
             # Off-topic message: answer it, keep everything the customer told us so far.
             reply = OUT_OF_SCOPE.get(extracted.out_of_scope_reason or "", _CUSTOMER_SERVICE)
             return Turn("out_of_scope", self.language, reply[self.language], (),
