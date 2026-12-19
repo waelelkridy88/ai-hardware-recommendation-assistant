@@ -296,6 +296,7 @@ Therefore:
 
 1. Should Arabizi messages receive Arabic or English replies? (Initial decision: Arabic. Validate with test users.)
 2. Should the assistant ask about delivery or warranty preferences, or leave them to the store pages?
+3. **"AI work" (backlog, found 2026-12-19).** The use-case list has no AI category, so "AI work" is read as programming, which does not value a graphics card. That is right for customers who use online AI tools, and wrong for those who run or train models on the laptop (an NVIDIA GPU and 32 GB RAM matter). Version 1 states the reading in the reply ("I looked for: laptops for programming") so the customer can correct it. Options if real customers ask often: (a) a clarifying question, "Will you run AI models on the laptop itself, or use online AI tools?" (phrase rule and template, small); (b) a new `ai_ml` use case with GPU rules (rules, extraction prompt and evaluation change, large). Decide with usage data.
 
 ### Initial Assumptions
 

@@ -144,7 +144,7 @@ def test_v2_sends_one_product_without_weaknesses_and_asks_for_one_field(monkeypa
         def __init__(self, timeout):
             pass
 
-        def chat(self, model, messages, format, options):
+        def chat(self, model, messages, format, options, keep_alive):
             sent.update(messages=messages, format=format)
             return type("R", (), {"message": type("M", (), {"content": '{"why": "Strong graphics."}'})()})()
 

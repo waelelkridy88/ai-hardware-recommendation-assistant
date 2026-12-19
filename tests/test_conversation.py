@@ -337,3 +337,26 @@ def test_no_preference_answer_is_not_out_of_scope(message):
 def test_no_preference_phrase_without_a_pending_question_stays_out_of_scope():
     c, _ = chat({"whatever, tell me a joke": req(scope="out_of_scope", out_of_scope_reason="off_topic")})
     assert c.handle("whatever, tell me a joke").action == "out_of_scope"
+
+
+@pytest.mark.parametrize("message, language, line", [
+    ("thanks", "en", "You're welcome!"), ("Thank you so much!", "en", "You're welcome!"),
+    ("شكراً", "ar", "العفو!"), ("مشكور", "ar", "العفو!"), ("يعطيك العافية", "ar", "العفو!"),
+])
+def test_thanks_after_a_recommendation_is_not_out_of_scope(message, language, line):
+    """Phase 6 live test (2026-12-19): the model labeled "thanks" out of scope, and the
+    customer was sent to customer service."""
+    request = req(use_cases=["programming"], budget_amount=5000, budget_currency="AED", form_factor="laptop")
+    c, _ = chat({"programming laptop 5000": request,
+                 message: req(scope="out_of_scope", out_of_scope_reason="order_support")})
+    c.language = language
+    assert c.handle("programming laptop 5000").action == "recommend"
+    turn = c.handle(message)
+    assert turn.action == "no_change"
+    assert turn.text.startswith(line)
+
+
+def test_thanks_with_a_real_question_stays_out_of_scope():
+    c, _ = chat({"thanks, where is my order?": req(scope="out_of_scope", out_of_scope_reason="order_support")})
+    turn = c.handle("thanks, where is my order?")
+    assert turn.action == "out_of_scope" and not turn.text.startswith("You're welcome")

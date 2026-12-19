@@ -1,0 +1,311 @@
+"""Chat service (Phase 6, step A): one customer message in, a sequence of events out.
+
+The pipeline is unchanged from Phase 5 (extraction, conversation rules, ranking, explanation).
+This module only decides WHAT the customer sees and WHEN, as staged events (ADR-0005, decision 2):
+
+    status       at once       "reading your message" (a progress indicator, not an answer)
+    reply        ~19 s         the question, the out-of-scope reply, or the assumptions
+    products     right after   product cards from the database, with notes about the result
+    explanation  ~11 s later   the checked "why" for the top product
+    done         last          timings, for measurement
+
+The explanation is sent whole, after the validator has checked it. It is never streamed word
+by word, because then the customer could read an unchecked claim before it is replaced.
+
+Every product field in an event comes from the catalog record (Product), never from the model.
+"""
+
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from hw_assistant.conversation import Conversation, Extractor, Language, llm_extractor
+from hw_assistant.explanation import USE_CASE_NAMES, ExplanationResult, catalog_makes, explain
+from hw_assistant.ranking import Recommendation, RecommendationResult, recommend
+from hw_assistant.schema import Requirements
+
+log = logging.getLogger(__name__)
+
+Event = dict
+Recommender = Callable[[Requirements], RecommendationResult]
+# (result, use cases, language, how many items the LLM explains) -> explanations
+Explainer = Callable[[RecommendationResult, list[str], Language, int], ExplanationResult]
+
+MAX_MESSAGE_CHARS = 500
+SESSION_IDLE_SECONDS = 60 * 60
+MAX_SESSIONS = 200
+
+# Notes about the search result, in the customer's language. Code writes these, from the
+# ranking facts, so amounts and statuses are always exact.
+_NO_MATCH = {
+    "en": "Sorry, no product in stock meets the needs for this use within your budget. "
+          "A higher budget or a different device type may help.",
+    "ar": "عذراً، لا يوجد حالياً منتج متوفر يلبي احتياجات هذا الاستخدام ضمن ميزانيتك. "
+          "قد تساعد زيادة الميزانية أو تغيير نوع الجهاز.",
+}
+_OVER_BUDGET_ONLY = {
+    "en": "Nothing suitable fits within your budget, so this is the closest option, slightly over it.",
+    "ar": "لا يوجد جهاز مناسب ضمن ميزانيتك، لذلك هذا أقرب خيار، وهو أعلى منها بقليل.",
+}
+_BRAND_NOT_AVAILABLE = {
+    "en": "We don't have a suitable {brands} product in stock right now. "
+          "Other brands do fit your needs; tell me if you'd like to see them.",
+    "ar": "لا يتوفر لدينا حالياً جهاز مناسب من {brands}. "
+          "توجد أجهزة من علامات أخرى تناسب احتياجاتك، أخبرني إن كنت تريد رؤيتها.",
+}
+_CONVERTED = {
+    "en": "Your budget of {amount} {currency} is about {aed} AED.",
+    "ar": "ميزانيتك {amount} {currency} تعادل تقريباً {aed} درهم.",
+}
+_UNCONVERTED = {
+    "en": "I can't convert {currency} yet, so I haven't set a price limit. Please give your budget in AED.",
+    "ar": "لا أستطيع تحويل {currency} حالياً، لذلك لم أضع حداً للسعر. يرجى ذكر ميزانيتك بالدرهم.",
+}
+_NOT_CHECKED = {
+    "en": "I couldn't check {items}, because the store's product data doesn't include it yet.",
+    "ar": "لم أتمكن من التحقق من {items}، لأن بيانات المنتجات في المتجر لا تتضمن ذلك بعد.",
+}
+_NOT_CHECKED_NAMES = {
+    "battery": {"en": "battery life", "ar": "عمر البطارية"},
+    "min_battery_hours": {"en": "battery life", "ar": "عمر البطارية"},
+    "durability": {"en": "durability", "ar": "المتانة"},
+    "display_quality": {"en": "display quality", "ar": "جودة الشاشة"},
+}
+_BUSY = {
+    "en": "I'm still answering your previous message. Please wait a moment.",
+    "ar": "ما زلت أجيب على رسالتك السابقة، يرجى الانتظار قليلاً.",
+}
+_ERROR = {
+    "en": "Sorry, something went wrong on our side. Please try again.",
+    "ar": "عذراً، حدث خطأ من جهتنا. يرجى المحاولة مرة أخرى.",
+}
+
+
+def _amount(value: Decimal) -> str:
+    return f"{value:,.0f}" if value == value.to_integral_value() else f"{value:,.2f}"
+
+
+def result_notes(result: RecommendationResult, brands: list[str], language: Language) -> list[str]:
+    """What the customer must be told about the search itself (budget, status, unchecked needs)."""
+    notes = []
+    criteria = result.criteria
+    if criteria.budget_converted_from and criteria.max_price_aed is not None:
+        amount, currency = criteria.budget_converted_from
+        notes.append(_CONVERTED[language].format(amount=_amount(Decimal(amount)), currency=currency,
+                                                 aed=_amount(criteria.max_price_aed)))
+    if criteria.budget_unconverted_currency:
+        notes.append(_UNCONVERTED[language].format(currency=criteria.budget_unconverted_currency))
+    if result.status == "no_match":
+        notes.append(_NO_MATCH[language])
+    elif result.status == "over_budget_only":
+        notes.append(_OVER_BUDGET_ONLY[language])
+    elif result.status == "brand_not_available":
+        joiner = " أو " if language == "ar" else " or "
+        notes.append(_BRAND_NOT_AVAILABLE[language].format(brands=joiner.join(brands)))
+    unchecked = []
+    for key in [*criteria.unsupported, *result.ignored_priorities]:
+        name = _NOT_CHECKED_NAMES.get(key, {}).get(language)
+        if name and name not in unchecked:
+            unchecked.append(name)
+    if unchecked:
+        joiner = " و" if language == "ar" else " and "
+        notes.append(_NOT_CHECKED[language].format(items=joiner.join(unchecked)))
+    return notes
+
+
+_DEVICES = {
+    "laptop": {"en": "laptops", "ar": "أجهزة لابتوب"},
+    "desktop": {"en": "desktops", "ar": "أجهزة كمبيوتر مكتبي"},
+    "any": {"en": "laptops and desktops", "ar": "أجهزة لابتوب وكمبيوتر مكتبي"},
+}
+
+
+def search_summary(req: Requirements, result: RecommendationResult, language: Language) -> str:
+    """What the assistant understood and searched for, written by code from the merged
+    requirements. The customer sees, for example, that "AI work" was read as programming,
+    and can correct it (Phase 6 live test, 2026-12-19)."""
+    ar = language == "ar"
+    uses = (" و" if ar else " and ").join(USE_CASE_NAMES[u][language] for u in req.use_cases or ["general"])
+    devices = _DEVICES[result.criteria.product_type or "any"][language]
+    if req.brand_preferences:
+        brands = (" أو " if ar else " or ").join(req.brand_preferences)
+        devices += f" من {brands}" if ar else f" from {brands}"
+    budget = result.criteria.max_price_aed
+    if ar:
+        for_uses = "لل" + uses[2:] if uses.startswith("ال") else "ل" + uses
+        text = f"بحثت عن: {devices} {for_uses}"
+        return text + (f"، بحدود {_amount(budget)} درهم." if budget is not None else ".")
+    text = f"I looked for: {devices} for {uses}"
+    return text + (f", up to {_amount(budget)} AED." if budget is not None else ".")
+
+
+def product_card(rec: Recommendation) -> dict:
+    """Card fields, all copied from the catalog record. Decimals are sent as strings, not floats."""
+    p = rec.product
+    return {
+        "code": p.code,
+        "name": p.name,
+        "type": p.type,
+        "price_aed": str(p.price),
+        "in_stock": p.in_stock,
+        "image": p.image,
+        "cpu": p.cpu,
+        "gpu": p.gpu,
+        "ram_gb": p.ram_gb,
+        "storage_gb": p.storage_gb,
+        "screen_inches": str(p.screen_inches) if p.screen_inches is not None else None,
+        "weight_kg": str(p.weight_kg) if p.weight_kg is not None else None,
+        "fit_score": rec.fit_score,
+        "over_budget_by_aed": str(rec.over_budget_by_aed) if rec.over_budget_by_aed is not None else None,
+    }
+
+
+@dataclass
+class Pipeline:
+    """The Phase 5 pipeline, with each step replaceable in tests."""
+
+    extractor: Extractor
+    recommender: Recommender
+    explainer: Explainer
+    llm_items: int = 1
+    warm_up: Callable[[], float] | None = None   # loads the model before the first customer
+
+    def run(self, conversation: Conversation, message: str) -> Iterator[Event]:
+        yield {"type": "status", "stage": "reading"}
+        timings = {}
+        start = time.perf_counter()
+        turn = conversation.handle(message)
+        timings["understanding_s"] = round(time.perf_counter() - start, 1)
+        language = turn.language
+        yield {"type": "reply", "action": turn.action, "language": language, "text": turn.text,
+               "asked": list(turn.asked), "restarted": turn.restarted}
+
+        if turn.action == "recommend":
+            start = time.perf_counter()
+            result = self.recommender(turn.requirements)
+            use_cases = turn.requirements.use_cases
+            templates = self.explainer(result, use_cases, language, 0)
+            llm_count = min(self.llm_items, len(result.items))
+            items = []
+            for n, explained in enumerate(templates.items, 1):
+                card = product_card(explained.recommendation)
+                pending = n <= llm_count
+                card["why"] = None if pending else explained.why
+                card["why_source"] = None if pending else explained.source
+                items.append(card)
+            timings["search_s"] = round(time.perf_counter() - start, 1)
+            yield {"type": "products", "language": language, "status": result.status,
+                   "summary": search_summary(turn.requirements, result, language),
+                   "notes": result_notes(result, turn.requirements.brand_preferences, language),
+                   "items": items}
+
+            if llm_count:
+                start = time.perf_counter()
+                explained = self.explainer(result, use_cases, language, llm_count)
+                for item in explained.items[:llm_count]:
+                    yield {"type": "explanation", "code": item.recommendation.product.code,
+                           "why": item.why, "source": item.source}
+                timings["explanation_s"] = round(time.perf_counter() - start, 1)
+                if explained.error or any(i.rejected_because for i in explained.items[:llm_count]):
+                    # For evaluation only; never shown to the customer.
+                    log.info("explanation fell back to template: error=%s rejected=%s", explained.error,
+                             [i.rejected_because for i in explained.items[:llm_count] if i.rejected_because])
+
+        log.info("turn action=%s language=%s timings=%s", turn.action, language, timings)
+        yield {"type": "done", "timings": timings}
+
+
+def default_pipeline() -> Pipeline:
+    """The real pipeline: local LLM, PostgreSQL catalog. One database connection per call,
+    because the API runs each request in a worker thread and a connection is not thread-safe."""
+    from hw_assistant.catalog import connect
+    from hw_assistant.extraction import warm_up
+
+    def recommender(req: Requirements) -> RecommendationResult:
+        with connect() as conn:
+            return recommend(conn, req)
+
+    makes: set[str] = set()
+
+    def explainer(result, use_cases, language, llm_items) -> ExplanationResult:
+        if not makes:
+            with connect() as conn:
+                makes.update(catalog_makes(conn))
+        return explain(result, use_cases, language, makes, llm_items=llm_items)
+
+    return Pipeline(extractor=llm_extractor, recommender=recommender, explainer=explainer, warm_up=warm_up)
+
+
+@dataclass
+class Session:
+    conversation: Conversation
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    last_used: float = field(default_factory=time.monotonic)
+
+
+class Busy(Exception):
+    """The session is still answering its previous message."""
+
+
+class SessionStore:
+    """Conversations in memory (ADR-0005, decision 4): lost when the server restarts."""
+
+    def __init__(self, pipeline: Pipeline, idle_seconds: float = SESSION_IDLE_SECONDS,
+                 max_sessions: int = MAX_SESSIONS):
+        self.pipeline = pipeline
+        self.idle_seconds = idle_seconds
+        self.max_sessions = max_sessions
+        self._sessions: dict[str, Session] = {}
+        self._guard = threading.Lock()
+
+    def new(self) -> str:
+        with self._guard:
+            now = time.monotonic()
+            for sid in [s for s, v in self._sessions.items()
+                        if now - v.last_used > self.idle_seconds and not v.lock.locked()]:
+                del self._sessions[sid]
+            if len(self._sessions) >= self.max_sessions:
+                oldest = min((s for s, v in self._sessions.items() if not v.lock.locked()),
+                             key=lambda s: self._sessions[s].last_used, default=None)
+                if oldest is None:
+                    raise Busy("too many active conversations")
+                del self._sessions[oldest]
+            sid = uuid.uuid4().hex
+            self._sessions[sid] = Session(Conversation(extractor=self.pipeline.extractor))
+            return sid
+
+    def exists(self, sid: str) -> bool:
+        with self._guard:
+            return sid in self._sessions
+
+    def chat(self, sid: str, message: str) -> Iterator[Event]:
+        """Events for one message. Raises KeyError (unknown session) or Busy before the first event.
+
+        The lock is taken inside the generator, so it is always released by its `finally`;
+        a lock taken here would stay held if the client left before the stream started.
+        """
+        with self._guard:
+            session = self._sessions[sid]
+        if session.lock.locked():
+            raise Busy("still answering the previous message")
+        return self._events(session, message)
+
+    def _events(self, session: Session, message: str) -> Iterator[Event]:
+        if not session.lock.acquire(blocking=False):   # lost a race with another request
+            yield {"type": "error", "language": session.conversation.language,
+                   "text": _BUSY[session.conversation.language]}
+            return
+        try:
+            session.last_used = time.monotonic()
+            yield from self.pipeline.run(session.conversation, message)
+        except Exception:
+            log.exception("chat turn failed")   # details stay in the server log
+            yield {"type": "error", "language": session.conversation.language,
+                   "text": _ERROR[session.conversation.language]}
+        finally:
+            session.last_used = time.monotonic()
+            session.lock.release()

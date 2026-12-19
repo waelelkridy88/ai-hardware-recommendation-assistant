@@ -126,6 +126,22 @@ GREETING_REPLY: dict[str, dict[Language, str]] = {
     "how_are_you": {"en": "I'm fine, thank you for asking!", "ar": "بخير، شكراً لسؤالك!"},
 }
 
+# A message that is ONLY thanks. The model labeled "thanks" out of scope after a recommendation
+# (Phase 6 live test, 2026-12-19), and the customer was sent to customer service. Like greetings,
+# code handles it: a friendly first line, and the turn goes on in scope (usually "no_change").
+# "Thanks, where is my order?" is not thanks-only, so it stays out of scope.
+_THANKS_ONLY = re.compile(
+    r"^\W*(thanks?( you)?( (so|very) much| a lot)?|thank u|thx|ty|cheers"
+    r"|شكرا|شكراً|شكرًا|شكرا جزيلا|شكراً جزيلاً|مشكور|مشكورة|تسلم|تسلمي|يسلمو|يعطيك العافية"
+    r"|الله يعطيك العافية|جزاك الله خير|جزاك الله خيرا|جزاك الله خيراً|ميرسي|merci|shokran|mashkoor)\W*$",
+    re.IGNORECASE,
+)
+THANKS_REPLY: dict[Language, str] = {"en": "You're welcome!", "ar": "العفو!"}
+
+
+def thanks_only(message: str) -> bool:
+    return bool(_THANKS_ONLY.search(message))
+
 
 # "No preference" answers to a pending question. The model labeled "ما يفرق" (doesn't matter)
 # off_topic in the conversation eval (2026-12-18), so the assistant refused instead of showing
@@ -146,7 +162,9 @@ def adds_to_previous(message: str) -> bool:
 
 
 def greeting_line(message: str, language: Language) -> str:
-    """The friendly first line for a message that starts with a greeting, else ""."""
+    """The friendly first line for a greeting or a thanks-only message, else ""."""
+    if thanks_only(message):
+        return THANKS_REPLY[language]
     if not _GREETING.search(message):
         return ""
     return GREETING_REPLY["how_are_you" if _HOW_ARE_YOU.search(message) else "hello"][language]
@@ -282,7 +300,8 @@ class Conversation:
             self.reset()
         self.language = message_language(message, self.language)
 
-        extracted = self.extractor(message, self.last_question)
+        # Nothing to extract from "thanks", so the model is not called (saves about 16 s).
+        extracted = None if thanks_only(message) else self.extractor(message, self.last_question)
         if (extracted is not None and extracted.scope == "out_of_scope"
                 and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
                 and not (self.last_question and _NO_PREFERENCE.search(message))):

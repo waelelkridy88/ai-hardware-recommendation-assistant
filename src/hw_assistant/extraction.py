@@ -15,6 +15,12 @@ from hw_assistant.schema import LLMExtraction, Requirements
 
 DEFAULT_PROMPT_VERSION = "v4-hybrid"
 DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"  # selected in Phase 1, see ADR-0001
+# How long Ollama keeps the model in memory after the last request. Its default is 5 minutes;
+# loading the model again took 66-76 s on the development machine (Phase 6 live tests), so
+# the first customer after a quiet period waited over a minute. The loaded model uses about 3.2 GB RAM.
+KEEP_ALIVE = "30m"
+# A hung model call must not lock a conversation forever. A cold model load (about 76 s) fits.
+TIMEOUT_SECONDS = 120
 
 # Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> Western digits.
 # Numbers are normalized in code because small models corrupt non-Western digits.
@@ -178,8 +184,9 @@ def extract(
     schema = _LLM_SCHEMAS[prompt_version]
     text = normalize(message)
     start = time.perf_counter()
-    response = ollama.chat(
+    response = ollama.Client(timeout=TIMEOUT_SECONDS).chat(
         model=model,
+        keep_alive=KEEP_ALIVE,
         messages=[
             {"role": "system", "content": PROMPTS[prompt_version]},
             *([{"role": "assistant", "content": context}] if context else []),
@@ -210,3 +217,11 @@ def extract(
         output_tokens=response.eval_count or 0,
         load_seconds=(response.load_duration or 0) / 1e9,
     )
+
+
+def warm_up(model: str = DEFAULT_MODEL) -> float:
+    """Load the model into memory before the first customer arrives; returns the seconds taken.
+    An empty prompt makes Ollama load the model without generating anything."""
+    start = time.perf_counter()
+    ollama.Client(timeout=TIMEOUT_SECONDS).generate(model=model, prompt="", keep_alive=KEEP_ALIVE)
+    return time.perf_counter() - start

@@ -29,7 +29,7 @@ from typing import Literal
 import ollama
 from pydantic import BaseModel
 
-from hw_assistant.extraction import DEFAULT_MODEL
+from hw_assistant.extraction import DEFAULT_MODEL, KEEP_ALIVE
 from hw_assistant.matching import Specs
 from hw_assistant.ranking import Recommendation, RecommendationResult
 from hw_assistant.rules import detect_reply_language
@@ -244,6 +244,7 @@ def ask_model(request: dict, language: Language, model: str,
         payload = request
     response = ollama.Client(timeout=TIMEOUT_SECONDS).chat(
         model=model,
+        keep_alive=KEEP_ALIVE,
         messages=[
             {"role": "system", "content": PROMPTS[version].format(
                 language="Arabic" if language == "ar" else "English")},

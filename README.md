@@ -114,10 +114,13 @@ src/hw_assistant/
   ranking.py              search and ranking: best 3 products, with the facts that justify them
   conversation.py         conversation state, clarifying questions, phrase rules (Clarification Rule)
   explanation.py          grounded explanations: LLM for the top product, validator, templates
+  service.py              chat service: staged events (reply, product cards, explanation), sessions
+  api.py                  HTTP API for the chat widget (FastAPI, server-sent events)
 tests/                    unit tests, catalog database tests, persona coverage, ranking eval (pytest)
 scripts/
   try_recommendations.py  hands-on demo: 5 customers through the whole pipeline
   try_conversation.py     hands-on chat: scripted conversations or --interactive
+  try_api.py              watch the chat API's events arrive, with their timing
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -161,6 +164,16 @@ Chat with the assistant in the terminal (each message takes about 20 seconds for
 
 ```powershell
 uv run scripts/try_conversation.py --interactive
+```
+
+Run the chat API (Phase 6) and watch its events in a second terminal. API documentation: http://127.0.0.1:8000/docs
+
+```powershell
+uv run uvicorn hw_assistant.api:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+uv run scripts/try_api.py --interactive
 ```
 
 Evaluate full conversations and compare explanation prompts (about 20 minutes and 5 minutes):
