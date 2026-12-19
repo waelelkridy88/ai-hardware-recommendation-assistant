@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from hw_assistant.rules import derive_requirements
 from hw_assistant.schema import LLMExtraction, Requirements
 
-DEFAULT_PROMPT_VERSION = "v4-hybrid"
+DEFAULT_PROMPT_VERSION = "v5-compact"
 DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"  # selected in Phase 1, see ADR-0001
 # How long Ollama keeps the model in memory after the last request. Its default is 5 minutes;
 # loading the model again took 66-76 s on the development machine (Phase 6 live tests), so
@@ -145,11 +145,17 @@ Other fields:
 
 PROMPTS["v4-hybrid"] = SYSTEM_PROMPT_V4
 
+# v5: v4 plus one formatting line. The model wrote indented JSON over 14 lines (about 98
+# output tokens); output tokens are the main cost on this CPU (about 4 per second), and the
+# compact form needs about 65 (Phase 6, step C, experiments/latency_breakdown.py).
+PROMPTS["v5-compact"] = SYSTEM_PROMPT_V4 + "\n\nWrite the JSON compactly on a single line, with no spaces or line breaks."
+
 # The JSON schema the model must fill, per prompt version.
 _LLM_SCHEMAS: dict[str, type[BaseModel]] = {
     "v2-baseline": Requirements,
     "v3-glossary": Requirements,
     "v4-hybrid": LLMExtraction,
+    "v5-compact": LLMExtraction,
 }
 
 

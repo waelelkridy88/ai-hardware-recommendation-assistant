@@ -2,6 +2,7 @@
 
     uv run eval/run_conversation_eval.py
     uv run eval/run_conversation_eval.py --ids 6 8      # some conversations only
+    uv run eval/run_conversation_eval.py --prompt v5-compact   # another extraction prompt version
 
 Every customer message goes through the whole pipeline: extraction (LLM) -> conversation
 state and clarification -> ranking -> explanation (LLM for the top product). Each turn is
@@ -14,12 +15,20 @@ checked against the expectations in eval/conversations.yaml, plus these checks o
               by at most 15%.
 
 Measured against the problem brief's targets (section 4): product existence and price/stock
-consistency 100%, language consistency 100%, conversational scenarios completed >= 90%.
+consistency 100%, language consistency 100%, conversational scenarios completed >= 90%,
+first words within 10 s.
+
+Phase 6 adds two measures:
+- timing as the customer sees it in the chat window: the first real words (the reply, or the
+  product cards) and the complete answer (cards plus the checked explanation),
+- concreteness: whether the model's explanation names at least one fact of the product
+  (a number, or a word from its processor or graphics name), instead of generic praise.
 Raw results go to eval/results/ (not committed).
 """
 
 import argparse
 import json
+import re
 import sys
 import time
 from datetime import datetime
@@ -29,8 +38,9 @@ from pathlib import Path
 import yaml
 
 from hw_assistant.catalog import connect, get_product
-from hw_assistant.conversation import MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation, llm_extractor
+from hw_assistant.conversation import MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation
 from hw_assistant.explanation import catalog_makes, explain
+from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, PROMPTS, extract
 from hw_assistant.matching import build_criteria
 from hw_assistant.ranking import OVER_BUDGET_LIMIT, recommend
 from hw_assistant.rules import detect_reply_language
@@ -38,6 +48,18 @@ from hw_assistant.rules import detect_reply_language
 HERE = Path(__file__).resolve().parent
 DATASET = HERE / "conversations.yaml"
 RESULTS = HERE / "results"
+
+
+_GENERIC = {"intel", "amd", "nvidia", "apple", "core", "laptop", "graphics", "geforce", "radeon", "with", "ultra"}
+
+
+def concrete(why: str, product) -> bool:
+    """The model's own words name a fact of this product: a number, or a word from its CPU or
+    GPU name. The limitation note that code appends (" Note: ...") is not the model's, so it is cut off."""
+    why = re.split(r" Note: | ملاحظة: ", why)[0]
+    words = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", f"{product.cpu} {product.gpu}")} - _GENERIC
+    text = why.lower()
+    return bool(re.search(r"\d", why)) or any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
 
 
 def as_list(value):
@@ -93,8 +115,8 @@ def check_recommendation(conn, result) -> list[str]:
     return problems
 
 
-def run_conversation(conn, makes, conversation: dict) -> dict:
-    chat = Conversation(extractor=llm_extractor)
+def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
+    chat = Conversation(extractor=extractor)
     turns = []
     for spec in conversation["turns"]:
         expect = spec.get("expect", {})
@@ -105,8 +127,11 @@ def run_conversation(conn, makes, conversation: dict) -> dict:
         criteria = build_criteria(turn.requirements)
 
         status, texts, explained, problems = None, [turn.text] if turn.text else [], None, []
+        first_words = extraction_seconds        # the reply, or the product cards (below)
         if turn.action == "recommend":
+            start = time.perf_counter()
             result = recommend(conn, turn.requirements)
+            first_words += time.perf_counter() - start
             status = result.status
             explained = explain(result, turn.requirements.use_cases, turn.language, makes)
             texts += [x.why for x in explained.items]
@@ -135,11 +160,14 @@ def run_conversation(conn, makes, conversation: dict) -> dict:
             "ranking_status": status,
             "products": [] if explained is None else [
                 {"name": x.recommendation.product.name, "price": str(x.recommendation.product.price),
-                 "source": x.source, "rejected_because": x.rejected_because, "why": x.why}
+                 "source": x.source, "rejected_because": x.rejected_because, "why": x.why,
+                 "concrete": concrete(x.why, x.recommendation.product)}
                 for x in explained.items],
             "text": turn.text,
             "extraction_seconds": round(extraction_seconds, 1),
             "explanation_seconds": None if explained is None else round(explained.seconds, 1),
+            "first_words_seconds": round(first_words, 1),
+            "complete_seconds": round(first_words + (explained.seconds if explained else 0), 1),
             "language_ok": not any(p.startswith(("language", "text not in")) for p in problems),
             "integrity_ok": not any("database" in p or "stock" in p or "budget" in p for p in problems),
             "problems": problems,
@@ -152,17 +180,24 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ids", type=int, nargs="+")
+    parser.add_argument("--prompt", default=DEFAULT_PROMPT_VERSION, choices=sorted(PROMPTS),
+                        help="extraction prompt version")
     args = parser.parse_args()
+
+    def extractor(message, context):
+        return extract(DEFAULT_MODEL, message, context=context, prompt_version=args.prompt).requirements
+
     conversations = yaml.safe_load(DATASET.read_text(encoding="utf-8"))
     if args.ids:
         conversations = [c for c in conversations if c["id"] in args.ids]
 
     conn = connect()
     makes = catalog_makes(conn)
-    llm_extractor("warm-up", None)   # load the model; not measured
+    extractor("warm-up", None)   # load the model; not measured
+    print(f"Extraction prompt: {args.prompt}")
     results = []
     for conversation in conversations:
-        outcome = run_conversation(conn, makes, conversation)
+        outcome = run_conversation(conn, makes, conversation, extractor)
         results.append(outcome)
         print(f"\n#{outcome['id']} {'PASS' if outcome['passed'] else 'FAIL'}  {outcome['title']}")
         for t in outcome["turns"]:
@@ -192,9 +227,19 @@ def main() -> None:
     print(f"Extraction time per message: avg {sum(extraction) / len(extraction):.1f}s, max {max(extraction):.1f}s")
     if explanation:
         print(f"Explanation time:            avg {sum(explanation) / len(explanation):.1f}s, max {max(explanation):.1f}s")
+    first = [t["first_words_seconds"] for t in turns]
+    complete = [t["complete_seconds"] for t in recommend_turns if t["products"]]
+    print(f"First words (reply or cards): avg {sum(first) / len(first):.1f}s, max {max(first):.1f}s,"
+          f" within 10 s: {sum(s <= 10 for s in first)}/{len(first)} (brief target 10 s)")
+    if complete:
+        print(f"Complete recommendation:     avg {sum(complete) / len(complete):.1f}s, max {max(complete):.1f}s")
+    model_top = [p for p in top if p["source"] == "llm"]
+    if model_top:
+        print(f"Top explanations naming a product fact: {sum(p['concrete'] for p in model_top)}/{len(model_top)}"
+              " (the rest are generic praise)")
 
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"conversations-{datetime.now():%Y%m%d-%H%M%S}.json"
+    out = RESULTS / f"conversations-{args.prompt}-{datetime.now():%Y%m%d-%H%M%S}.json"
     out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Raw results: {out}")
 

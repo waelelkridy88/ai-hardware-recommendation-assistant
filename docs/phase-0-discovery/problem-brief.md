@@ -169,6 +169,8 @@ The assistant will be considered successful when it meets the following function
 
 7. **Performance:** Streams responses so the customer sees the first words within **10 seconds** (time to first token). The total time for a full recommendation will be measured in Phase 1 on the development machine (CPU-only, see ADR-0001) before a target is set.
 
+   **Measured in Phase 6 (2026-12-19):** not met on the CPU-only development machine. The first real words arrive after 16.3 s on average (25.3 s at most); 0 of 39 messages were within 10 s. Targets for CPU-only hardware: see decision #11. The 10-second target remains for a machine with a GPU, not yet measured.
+
 8. **Context Awareness:** Maintains the conversation context when customers modify their requirements or ask follow-up questions.
 
 9. **Budget Awareness:** Recommends products within the customer's budget. As an exception, it may show **at most one** over-budget product when no in-budget product fits, or when the customer asks for alternatives. That product must be clearly labeled as over budget and must cost no more than **15% above** the budget. Budgets stated in another currency are converted to AED, and the converted value is shown to the customer.
@@ -291,6 +293,7 @@ Therefore:
 | 8 | What if no product fits the lowest persona budget (1,500 AED student; the cheapest product is 1,599 AED)? | No catalog change. The over-budget rule (§4, criterion 9) shows one clearly labeled product up to 15% over budget. Implemented in Phase 4. |
 | 9 | What does the assistant assume when the customer does not give a budget? | No price limit, stated in the reply ("You didn't give a budget, so I haven't set a price limit"). An invented default budget would be a guess the customer never made (decided 2026-12-17, Phase 5). |
 | 10 | When does a new message replace the earlier use cases? | Always, unless it adds to them ("also", "كمان"); "one more" / "واحد كمان" is a new request. Found in the project owner's test sessions (2026-12-17); see ADR-0004. |
+| 11 | What response time is acceptable on the CPU-only development machine? | A progress sign at once (typing indicator with a seconds counter); the first real words (question or product cards) within **30 s**; the complete recommendation within **60 s**. Set from Phase 6 measurements (16.3 s / 25.3 s average / maximum to first words, 27.8 s / 46.8 s to the complete answer). The explanation is never streamed before it is checked. See ADR-0005. |
 
 ### Remaining Open Questions
 

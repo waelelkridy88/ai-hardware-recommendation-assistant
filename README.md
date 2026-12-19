@@ -64,7 +64,7 @@ flowchart TD
 | 3. Requirement mapping | Use-case-to-specification rules | Done |
 | 4. Search and ranking | Filtering, fit scoring, over-budget rule, top 3 | Done |
 | 5. Conversation | Conversation state, clarifying questions, grounded explanations | Done |
-| 6. Chat interface | API, streaming, mock store page with an Arabic (RTL) and English chat widget | Planned |
+| 6. Chat interface | API, staged answers, mock store page with an Arabic (RTL) and English chat widget | Done |
 | 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | Planned |
 
 No quality numbers are claimed until they are measured against the evaluation set.
@@ -72,6 +72,8 @@ No quality numbers are claimed until they are measured against the evaluation se
 Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, prompt `v4-hybrid`): 29 of 32 main scenarios and 11 of 12 hold-out scenarios fully correct, about 24 seconds per extraction on the CPU. See [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md) and [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md).
 
 Phase 5 result (full conversations, real model end to end, `eval/conversations.yaml`): 13 of 13 conversations (39 messages) fully correct, 100% reply-language consistency, and all 67 recommended products matched the database (price, stock, budget rule), in one run. A recommendation takes about 30 seconds on the CPU (19 s extraction, 11 s explanation), so the 10-second first-words target needs streaming in Phase 6. See [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md).
+
+Phase 6 result (chat in the store page, extraction prompt `v5-compact`, one run): 13 of 13 conversations still fully correct, with the first real words after 16.3 seconds on average (25.3 at most) and the complete recommendation after 27.8 seconds. The 10-second target is not met on this CPU-only machine; the brief now records a target for this hardware. See [ADR-0005](docs/adr/0005-chat-api-staged-events-and-store-widget.md).
 
 ## Lessons so far
 
@@ -84,6 +86,8 @@ Phase 5 result (full conversations, real model end to end, `eval/conversations.y
 - **Real users break assumptions that unit tests confirm.** The project owner's own chat sessions found five design flaws in a day (use cases piling up, "one more" read as "also", an invented performance priority, cold replies to small talk, repeated product lists). Each one is now a regression test.
 - **Structure beats prompt wording.** Asking the model not to exaggerate weaknesses reduced it; removing weaknesses from its input and writing the note in code removed it.
 - **Measure on the real hardware before deciding.** Explaining three products looked best on paper and took 67–88 seconds on the CPU.
+- **Measure before you optimize.** The suspected cause of slow answers (the prompt cache) was wrong. Ollama's own timings showed the model spending 25 seconds writing indented JSON; asking for one compact line cut extraction by about 28%.
+- **Fast is not only speed.** A typing indicator with a seconds counter, product cards before the explanation, and a model loaded before the first customer changed the experience more than any single optimization.
 - **Silent defaults hide failures.** Optional fields in the JSON schema let the model skip the budget, and Pydantic quietly filled in `None`. All fields are now required, even the nullable ones.
 
 ## Repository layout
@@ -153,7 +157,7 @@ uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M
 uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M --scenarios eval/holdout.yaml
 ```
 
-Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary` or `v4-hybrid` (default). Raw results are written to `eval/results/` (not committed).
+Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary`, `v4-hybrid` or `v5-compact` (default). Raw results are written to `eval/results/` (not committed).
 
 See the recommendations for 5 sample customers (add `--with-llm` to extract the requirements with the local model):
 
@@ -192,6 +196,7 @@ uv run eval/run_explanation_eval.py
 - [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md): hybrid extraction, LLM fields plus deterministic rules
 - [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md): catalog database on native PostgreSQL 17
 - [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md): conversation logic in code, grounded explanations for the top product
+- [ADR-0005](docs/adr/0005-chat-api-staged-events-and-store-widget.md): chat API with staged events, store-page chat widget, compact extraction output
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright
