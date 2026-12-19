@@ -2,6 +2,7 @@
 the catalog search and the model's explanation are replaced with fakes."""
 
 import json
+from pathlib import Path
 from dataclasses import replace
 from decimal import Decimal
 
@@ -54,7 +55,7 @@ class Fakes:
 
 
 def client(fakes):
-    return TestClient(create_app(fakes.pipeline()))
+    return TestClient(create_app(fakes.pipeline(), lister=lambda: [RESULT.items[0].product]))
 
 
 def events(response):
@@ -253,3 +254,39 @@ def test_a_failed_warm_up_does_not_stop_the_server():
         raise ConnectionError("Ollama is not running")
     with TestClient(create_app(replace(Fakes({}).pipeline(), warm_up=fail))) as c:
         assert c.get("/api/health").status_code == 200
+
+
+def test_products_for_the_store_page_come_from_the_catalog():
+    c = client(Fakes({}))
+    [card] = c.get("/api/products").json()
+    product = RESULT.items[0].product
+    assert card["code"] == product.code and card["price_aed"] == "4999.00" and card["in_stock"] is True
+    assert "fit_score" not in card      # ranking facts belong to recommendations only
+
+
+def test_store_page_and_widget_files_are_served_with_a_content_security_policy():
+    c = client(Fakes({}))
+    page = c.get("/")
+    assert page.status_code == 200 and "chat.js" in page.text
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert c.get("/chat.js").status_code == 200 and c.get("/store.css").status_code == 200
+    assert "content-security-policy" not in c.get("/docs").headers   # /docs loads a CDN script
+
+
+def test_widget_never_inserts_server_text_as_html():
+    js = (Path(__file__).parent.parent / "src/hw_assistant/web/chat.js").read_text(encoding="utf-8")
+    assert ".innerHTML" not in js and ".insertAdjacentHTML" not in js and ".outerHTML" not in js
+
+
+@pytest.mark.parametrize("name, status", [
+    ("hp-victus-16-s1000ne-16gb-1tb.jpg", 200),
+    ("..%2F..%2Fpyproject.toml", 404),
+    ("evil.svg", 404),
+    ("UPPER.jpg", 404),
+])
+def test_product_images_are_placeholders_and_names_are_checked(name, status):
+    response = client(Fakes({})).get(f"/images/products/{name}")
+    assert response.status_code == status
+    if status == 200:
+        assert response.headers["content-type"].startswith("image/svg+xml")

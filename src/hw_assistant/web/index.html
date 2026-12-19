@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo Electronics Store</title>
+<link rel="stylesheet" href="/store.css">
+</head>
+<body>
+<header class="store-header">
+  <div class="brand">Demo Electronics Store <span class="tag">learning project · not a real shop</span></div>
+  <p class="vat">Prices in AED, including 5% VAT</p>
+</header>
+
+<main class="store">
+  <div class="store-intro">
+    <h1>Laptops and desktops</h1>
+    <p>Not sure which one you need? Ask our advisor, in Arabic or English.</p>
+    <div class="filters" role="group" aria-label="Filter products">
+      <button type="button" data-filter="all" class="active">All</button>
+      <button type="button" data-filter="laptop">Laptops</button>
+      <button type="button" data-filter="desktop">Desktops</button>
+    </div>
+  </div>
+  <p id="catalog-status" class="catalog-status">Loading products…</p>
+  <div id="grid" class="grid"></div>
+</main>
+
+<button type="button" id="chat-open" class="chat-open" aria-controls="chat">
+  Ask our advisor · <span lang="ar" dir="rtl">اسأل المستشار</span>
+</button>
+
+<section id="chat" class="chat" hidden aria-label="Hardware advisor chat">
+  <header class="chat-header">
+    <div>
+      <strong>Hardware advisor</strong> · <span lang="ar" dir="rtl">مستشار الأجهزة</span>
+    </div>
+    <div class="chat-actions">
+      <button type="button" id="chat-new" title="Start a new conversation">New chat · <span lang="ar">محادثة جديدة</span></button>
+      <button type="button" id="chat-close" aria-label="Close chat">×</button>
+    </div>
+  </header>
+  <div id="messages" class="messages" aria-live="polite"></div>
+  <form id="chat-form" class="chat-form">
+    <textarea id="chat-input" rows="2" maxlength="500" dir="auto"
+              placeholder="Type in Arabic or English · اكتب بالعربية أو الإنجليزية" required></textarea>
+    <button type="submit" id="chat-send">Send</button>
+  </form>
+  <p class="chat-footer">Local AI on a CPU: answers take about 30 seconds. Products and prices come from the store's database.</p>
+</section>
+
+<script src="/chat.js"></script>
+</body>
+</html>

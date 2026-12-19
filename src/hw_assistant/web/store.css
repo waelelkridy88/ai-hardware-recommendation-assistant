@@ -1,0 +1,94 @@
+/* Mock store page and chat widget (Phase 6, step B). System fonts only: nothing is loaded
+   from other sites. Arabic text uses fonts that ship with Windows and most systems. */
+:root {
+  --ink: #1d2433;
+  --muted: #5b6577;
+  --line: #dfe3ea;
+  --surface: #f6f7f9;
+  --accent: #2f5d9e;
+  --accent-ink: #ffffff;
+  --warn: #8a5a00;
+  --warn-bg: #fff4dc;
+  --font: "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Sans", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); color: var(--ink); background: #fff; line-height: 1.5; }
+button { font: inherit; cursor: pointer; }
+
+.store-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  padding: 0.9rem 1.5rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 1.15rem; }
+.tag { font-weight: 400; font-size: 0.8rem; color: var(--muted); margin-inline-start: 0.5rem; }
+.vat { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+.store { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+.store-intro h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+.store-intro p { margin: 0 0 1rem; color: var(--muted); }
+.filters { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.filters button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 0.3rem 0.9rem; }
+.filters button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+.catalog-status { color: var(--muted); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; }
+.product { border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem; display: flex;
+  flex-direction: column; gap: 0.35rem; scroll-margin-top: 1rem; transition: box-shadow 0.3s; }
+.product img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 6px; background: var(--surface); }
+.product h2 { font-size: 1rem; margin: 0.2rem 0 0; }
+.product .specs { font-size: 0.85rem; color: var(--muted); margin: 0; }
+.product .price { font-weight: 700; margin-top: auto; }
+.badge { display: inline-block; font-size: 0.75rem; border-radius: 4px; padding: 0.05rem 0.4rem; }
+.badge.in { background: #e5f3ea; color: #1f6b3a; }
+.badge.out { background: #f3e5e5; color: #8a2c2c; }
+.product.highlight { box-shadow: 0 0 0 3px var(--accent); }
+
+/* Chat widget */
+.chat-open { position: fixed; inset-inline-end: 1.25rem; bottom: 1.25rem; z-index: 10;
+  background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 999px;
+  padding: 0.75rem 1.2rem; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
+.chat { position: fixed; inset-inline-end: 1.25rem; bottom: 1.25rem; z-index: 11;
+  width: min(440px, calc(100vw - 2.5rem)); height: min(680px, calc(100vh - 2.5rem));
+  display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); overflow: hidden; }
+.chat[hidden] { display: none; }
+.chat-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  padding: 0.6rem 0.8rem; background: var(--accent); color: var(--accent-ink); }
+.chat-actions { display: flex; gap: 0.4rem; }
+.chat-actions button { background: rgb(255 255 255 / 0.15); color: inherit; border: 0; border-radius: 6px; padding: 0.2rem 0.55rem; }
+.messages { flex: 1; overflow-y: auto; padding: 0.8rem; display: flex; flex-direction: column; gap: 0.6rem; background: var(--surface); }
+
+.bubble { max-width: 88%; padding: 0.55rem 0.75rem; border-radius: 12px; white-space: pre-line; overflow-wrap: anywhere; }
+.bubble.customer { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+.bubble.assistant { align-self: flex-start; background: #fff; border: 1px solid var(--line); }
+.bubble.error { align-self: flex-start; background: #fdecec; border: 1px solid #f1c4c4; }
+.bubble[dir="rtl"] { text-align: right; }
+.note { font-size: 0.9rem; color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 0.4rem 0.6rem; margin-top: 0.4rem; }
+
+.typing { align-self: flex-start; color: var(--muted); font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; }
+.dots span { display: inline-block; width: 6px; height: 6px; margin: 0 1px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+.dots span:nth-child(2) { animation-delay: 0.2s; }
+.dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dots span { animation: none; opacity: 0.6; } }
+
+.recs { align-self: stretch; display: flex; flex-direction: column; gap: 0.5rem; }
+.rec { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.7rem; }
+.rec.top { border-color: var(--accent); }
+.rec-head { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+.rec-head strong { font-size: 0.95rem; }
+.rec .price { white-space: nowrap; font-weight: 700; }
+.rec .specs { font-size: 0.82rem; color: var(--muted); margin: 0.15rem 0; }
+.rec .why { font-size: 0.9rem; margin: 0.3rem 0 0; }
+.rec .why.pending { color: var(--muted); font-style: italic; }
+.rec .labels { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.label { font-size: 0.75rem; border-radius: 4px; padding: 0.05rem 0.4rem; background: #e8eef7; color: var(--accent); }
+.label.over { background: var(--warn-bg); color: var(--warn); }
+.rec a { font-size: 0.82rem; color: var(--accent); }
+
+.chat-form { display: flex; gap: 0.5rem; padding: 0.6rem; border-top: 1px solid var(--line); }
+.chat-form textarea { flex: 1; resize: none; font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; }
+.chat-form button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 0 1rem; }
+.chat-form button:disabled { opacity: 0.5; cursor: wait; }
+.chat-footer { margin: 0; padding: 0 0.8rem 0.5rem; font-size: 0.72rem; color: var(--muted); }
+
+:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }

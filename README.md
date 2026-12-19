@@ -116,6 +116,7 @@ src/hw_assistant/
   explanation.py          grounded explanations: LLM for the top product, validator, templates
   service.py              chat service: staged events (reply, product cards, explanation), sessions
   api.py                  HTTP API for the chat widget (FastAPI, server-sent events)
+  web/                    mock store page and chat widget (plain HTML, CSS, JavaScript)
 tests/                    unit tests, catalog database tests, persona coverage, ranking eval (pytest)
 scripts/
   try_recommendations.py  hands-on demo: 5 customers through the whole pipeline
@@ -166,7 +167,7 @@ Chat with the assistant in the terminal (each message takes about 20 seconds for
 uv run scripts/try_conversation.py --interactive
 ```
 
-Run the chat API (Phase 6) and watch its events in a second terminal. API documentation: http://127.0.0.1:8000/docs
+Run the store page with the chat widget (Phase 6), then open http://127.0.0.1:8000/ in a browser. API documentation: http://127.0.0.1:8000/docs. To watch the raw events instead, run `try_api.py` in a second terminal.
 
 ```powershell
 uv run uvicorn hw_assistant.api:app --host 127.0.0.1 --port 8000

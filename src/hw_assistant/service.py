@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from hw_assistant.catalog import Product
 from hw_assistant.conversation import Conversation, Extractor, Language, llm_extractor
 from hw_assistant.explanation import USE_CASE_NAMES, ExplanationResult, catalog_makes, explain
 from hw_assistant.ranking import Recommendation, RecommendationResult, recommend
@@ -143,9 +144,8 @@ def search_summary(req: Requirements, result: RecommendationResult, language: La
     return text + (f", up to {_amount(budget)} AED." if budget is not None else ".")
 
 
-def product_card(rec: Recommendation) -> dict:
+def store_card(p: Product) -> dict:
     """Card fields, all copied from the catalog record. Decimals are sent as strings, not floats."""
-    p = rec.product
     return {
         "code": p.code,
         "name": p.name,
@@ -159,6 +159,13 @@ def product_card(rec: Recommendation) -> dict:
         "storage_gb": p.storage_gb,
         "screen_inches": str(p.screen_inches) if p.screen_inches is not None else None,
         "weight_kg": str(p.weight_kg) if p.weight_kg is not None else None,
+        "specs": p.specs,
+    }
+
+
+def product_card(rec: Recommendation) -> dict:
+    """A store card plus the ranking facts behind the recommendation."""
+    return store_card(rec.product) | {
         "fit_score": rec.fit_score,
         "over_budget_by_aed": str(rec.over_budget_by_aed) if rec.over_budget_by_aed is not None else None,
     }
