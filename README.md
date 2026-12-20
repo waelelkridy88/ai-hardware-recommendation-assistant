@@ -120,6 +120,7 @@ src/hw_assistant/
   explanation.py          grounded explanations: LLM for the top product, validator, templates
   service.py              chat service: staged events (reply, product cards, explanation), sessions
   api.py                  HTTP API for the chat widget (FastAPI, server-sent events)
+  chatlog.py              chat log for learning and evaluation: one masked JSON line per turn
   web/                    mock store page and chat widget (plain HTML, CSS, JavaScript)
 tests/                    unit tests, catalog database tests, persona coverage, ranking eval (pytest)
 scripts/
@@ -181,6 +182,8 @@ uv run uvicorn hw_assistant.api:app --host 127.0.0.1 --port 8000
 uv run scripts/try_api.py --interactive
 ```
 
+Each chat turn is saved to `logs/chats/chats-YYYY-MM-DD.jsonl` (not committed): the masked message, what was understood and shown, and the stage timings. Emails and long numbers are masked, and files older than 30 days are deleted. Set `CHAT_LOG_ENABLED=0` to turn it off; `CHAT_LOG_DIR` and `CHAT_LOG_RETENTION_DAYS` change the folder and the period. See [ADR-0006](docs/adr/0006-chat-logging-for-learning-and-evaluation.md).
+
 Evaluate full conversations and compare explanation prompts (about 20 minutes and 5 minutes):
 
 ```powershell
@@ -197,6 +200,7 @@ uv run eval/run_explanation_eval.py
 - [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md): catalog database on native PostgreSQL 17
 - [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md): conversation logic in code, grounded explanations for the top product
 - [ADR-0005](docs/adr/0005-chat-api-staged-events-and-store-widget.md): chat API with staged events, store-page chat widget, compact extraction output
+- [ADR-0006](docs/adr/0006-chat-logging-for-learning-and-evaluation.md): chat logging for learning and evaluation, with masking and 30-day retention
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright

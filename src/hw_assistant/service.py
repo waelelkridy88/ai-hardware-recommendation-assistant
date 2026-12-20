@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from hw_assistant.catalog import Product
+from hw_assistant.chatlog import ChatLogger, mask, mask_all
 from hw_assistant.conversation import Conversation, Extractor, Language, llm_extractor
 from hw_assistant.explanation import USE_CASE_NAMES, ExplanationResult, catalog_makes, explain
 from hw_assistant.ranking import Recommendation, RecommendationResult, recommend
@@ -180,12 +181,18 @@ class Pipeline:
     explainer: Explainer
     llm_items: int = 1
     warm_up: Callable[[], float] | None = None   # loads the model before the first customer
+    versions: dict = field(default_factory=dict)  # model and prompt versions, for the chat log
 
-    def run(self, conversation: Conversation, message: str) -> Iterator[Event]:
+    def run(self, conversation: Conversation, message: str, trace: dict | None = None) -> Iterator[Event]:
+        """Events for one message. `trace`, if given, receives what the events don't carry
+        (the extracted and merged requirements, why a model text was rejected), for the chat log."""
+        trace = {} if trace is None else trace
         yield {"type": "status", "stage": "reading"}
         timings = {}
         start = time.perf_counter()
         turn = conversation.handle(message)
+        trace.update(understood=turn.understood, requirements=turn.requirements,
+                     assumptions=list(turn.assumptions))
         timings["understanding_s"] = round(time.perf_counter() - start, 1)
         language = turn.language
         yield {"type": "reply", "action": turn.action, "language": language, "text": turn.text,
@@ -217,6 +224,9 @@ class Pipeline:
                     yield {"type": "explanation", "code": item.recommendation.product.code,
                            "why": item.why, "source": item.source}
                 timings["explanation_s"] = round(time.perf_counter() - start, 1)
+                trace.update(explanation_error=explained.error,
+                             rejected={i.recommendation.product.code: i.rejected_because
+                                       for i in explained.items[:llm_count] if i.rejected_because})
                 if explained.error or any(i.rejected_because for i in explained.items[:llm_count]):
                     # For evaluation only; never shown to the customer.
                     log.info("explanation fell back to template: error=%s rejected=%s", explained.error,
@@ -230,7 +240,8 @@ def default_pipeline() -> Pipeline:
     """The real pipeline: local LLM, PostgreSQL catalog. One database connection per call,
     because the API runs each request in a worker thread and a connection is not thread-safe."""
     from hw_assistant.catalog import connect
-    from hw_assistant.extraction import warm_up
+    from hw_assistant.explanation import DEFAULT_EXPLAIN_VERSION
+    from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, warm_up
 
     def recommender(req: Requirements) -> RecommendationResult:
         with connect() as conn:
@@ -244,7 +255,9 @@ def default_pipeline() -> Pipeline:
                 makes.update(catalog_makes(conn))
         return explain(result, use_cases, language, makes, llm_items=llm_items)
 
-    return Pipeline(extractor=llm_extractor, recommender=recommender, explainer=explainer, warm_up=warm_up)
+    return Pipeline(extractor=llm_extractor, recommender=recommender, explainer=explainer, warm_up=warm_up,
+                    versions={"model": DEFAULT_MODEL, "extraction_prompt": DEFAULT_PROMPT_VERSION,
+                              "explanation_prompt": DEFAULT_EXPLAIN_VERSION})
 
 
 @dataclass
@@ -252,6 +265,7 @@ class Session:
     conversation: Conversation
     lock: threading.Lock = field(default_factory=threading.Lock)
     last_used: float = field(default_factory=time.monotonic)
+    turns: int = 0
 
 
 class Busy(Exception):
@@ -262,8 +276,9 @@ class SessionStore:
     """Conversations in memory (ADR-0005, decision 4): lost when the server restarts."""
 
     def __init__(self, pipeline: Pipeline, idle_seconds: float = SESSION_IDLE_SECONDS,
-                 max_sessions: int = MAX_SESSIONS):
+                 max_sessions: int = MAX_SESSIONS, chat_logger: ChatLogger | None = None):
         self.pipeline = pipeline
+        self.chat_logger = chat_logger or ChatLogger(enabled=False)
         self.idle_seconds = idle_seconds
         self.max_sessions = max_sessions
         self._sessions: dict[str, Session] = {}
@@ -299,20 +314,78 @@ class SessionStore:
             session = self._sessions[sid]
         if session.lock.locked():
             raise Busy("still answering the previous message")
-        return self._events(session, message)
+        return self._events(sid, session, message)
 
-    def _events(self, session: Session, message: str) -> Iterator[Event]:
+    def _events(self, sid: str, session: Session, message: str) -> Iterator[Event]:
         if not session.lock.acquire(blocking=False):   # lost a race with another request
             yield {"type": "error", "language": session.conversation.language,
                    "text": _BUSY[session.conversation.language]}
             return
+        sent: list[Event] = []
+        trace: dict = {}
+        last_question = session.conversation.last_question
+        error = None
         try:
             session.last_used = time.monotonic()
-            yield from self.pipeline.run(session.conversation, message)
-        except Exception:
+            session.turns += 1
+            for event in self.pipeline.run(session.conversation, message, trace):
+                sent.append(event)
+                yield event
+        except Exception as exc:
             log.exception("chat turn failed")   # details stay in the server log
-            yield {"type": "error", "language": session.conversation.language,
-                   "text": _ERROR[session.conversation.language]}
+            error = type(exc).__name__
+            event = {"type": "error", "language": session.conversation.language,
+                     "text": _ERROR[session.conversation.language]}
+            sent.append(event)
+            yield event
         finally:
             session.last_used = time.monotonic()
             session.lock.release()
+            # After the last event, so logging never delays the customer. If the customer left
+            # mid-turn, the record is written with the events sent so far.
+            self.chat_logger.write(turn_record(sid, session.turns, message, last_question, sent, trace,
+                                               self.pipeline.versions, error))
+
+
+def _dump(requirements: Requirements | None) -> dict | None:
+    return None if requirements is None else mask_all(requirements.model_dump(mode="json", exclude_none=True))
+
+
+def turn_record(sid: str, turn: int, message: str, last_question: str | None, sent: list[Event],
+                trace: dict, versions: dict, error: str | None) -> dict:
+    """One chat-log line: what the customer wrote, what the system understood and showed, and how
+    long each stage took. Customer text is masked; product facts are kept as codes and numbers."""
+    by_type: dict[str, list[Event]] = {}
+    for event in sent:
+        by_type.setdefault(event["type"], []).append(event)
+    reply = (by_type.get("reply") or [{}])[0]
+    products = (by_type.get("products") or [None])[0]
+    rejected = trace.get("rejected", {})
+    return {
+        "session": sid,
+        "turn": turn,
+        "language": reply.get("language"),
+        "message": mask(message),
+        "last_question": last_question,
+        "versions": versions,
+        "action": reply.get("action"),
+        "reply": reply.get("text"),
+        "asked": reply.get("asked"),
+        "assumptions": trace.get("assumptions"),
+        "restarted": reply.get("restarted"),
+        "understood": _dump(trace.get("understood")),
+        "requirements": _dump(trace.get("requirements")),
+        "result": None if products is None else {
+            "status": products["status"],
+            "summary": products["summary"],
+            "notes": products["notes"],
+            "products": [{"code": p["code"], "price_aed": p["price_aed"], "fit_score": p["fit_score"],
+                          "over_budget_by_aed": p["over_budget_by_aed"]} for p in products["items"]],
+        },
+        "explanations": [{"code": e["code"], "why": e["why"], "source": e["source"],
+                          "rejected_because": rejected.get(e["code"])} for e in by_type.get("explanation", [])],
+        "explanation_error": trace.get("explanation_error"),
+        "timings": (by_type.get("done") or [{}])[0].get("timings"),
+        "completed": "done" in by_type,
+        "error": error or (by_type["error"][0]["text"] if "error" in by_type else None),
+    }

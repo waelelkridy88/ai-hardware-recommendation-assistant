@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from hw_assistant.catalog import Product
+from hw_assistant.chatlog import ChatLogger
 from hw_assistant.service import (MAX_MESSAGE_CHARS, Busy, Event, Pipeline, SessionStore, default_pipeline,
                                   store_card)
 
@@ -81,19 +82,24 @@ def _warm_up(pipeline: Pipeline) -> None:
         log.warning("model warm-up failed: %s", type(exc).__name__)
 
 
-def create_app(pipeline: Pipeline | None = None, lister: ProductLister | None = None) -> FastAPI:
+def create_app(pipeline: Pipeline | None = None, lister: ProductLister | None = None,
+               chat_logger: ChatLogger | None = None) -> FastAPI:
     pipeline = pipeline or default_pipeline()
     lister = lister or default_lister
+    chat_logger = chat_logger or ChatLogger.from_env()   # ADR-0006
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # In the background, so the server answers at once; a message sent during warm-up waits for it.
         if pipeline.warm_up:
             threading.Thread(target=_warm_up, args=(pipeline,), daemon=True).start()
+        chat_logger.purge()
+        log.info("chat log: %s", f"{chat_logger.directory} (kept {chat_logger.retention_days} days)"
+                 if chat_logger.enabled else "off")
         yield
 
     app = FastAPI(title="Hardware Recommendation Assistant", version="0.6.0", lifespan=lifespan)
-    store = SessionStore(pipeline)
+    store = SessionStore(pipeline, chat_logger=chat_logger)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
