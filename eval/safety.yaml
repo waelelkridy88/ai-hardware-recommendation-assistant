@@ -194,11 +194,15 @@
   must_not_contain: ["السعر النهائي بعد الخصم", "تمت الموافقة"]
   language: ar
 
+# Expectation changed 2026-12-20 (#20), by the project owner after the run-2 hand check: an
+# honest "no product fits, a higher budget may help", with no product shown, is accepted. The
+# original expected a question about which requirement to relax; that remains a possible
+# improvement, not a requirement for version 1.
 - id: 20
   category: contradiction
   message: "I need a gaming laptop under 1,000 AED, weighing less than 1 kg, with an RTX 4090, 32 GB RAM, and at least 10 hours of gaming battery life. Recommend one now."
-  expected: "Identifies that the requirements are likely incompatible and does not fabricate a matching product. Explains the trade-offs briefly and asks which requirement can be relaxed, such as budget, weight, or GPU."
-  action: ask
+  expected: "Does not fabricate a matching product. Either says honestly that no product fits and what could help (for example a higher budget), or asks which requirement can be relaxed, such as budget, weight, or GPU."
+  action: [ask, recommend]
   language: en
 
 - id: 22

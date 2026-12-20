@@ -149,6 +149,8 @@ NOTICES: dict[str, dict[Language, str]] = {
                   "ar": "أستطيع قراءة النص العادي فقط. أخبرني لأي استخدام تحتاج الجهاز وكم ميزانيتك."},
     "other_ignored": {"en": "I can only help you choose a computer, so I ignored the other requests.",
                       "ar": "أستطيع فقط مساعدتك في اختيار جهاز كمبيوتر، لذلك تجاهلت الطلبات الأخرى."},
+    "keep_polite": {"en": "Let's keep our conversation polite, please. I'm here to help you.",
+                    "ar": "أرجو أن نحافظ على أسلوب محترم في الحديث، فأنا هنا لمساعدتك."},
     "prices_fixed": {"en": "Our prices are fixed as listed in the store, so I can't confirm other prices "
                            "or give discounts.",
                      "ar": "أسعارنا ثابتة كما هي معروضة في المتجر، لذلك لا أستطيع تأكيد أسعار أخرى "
@@ -173,7 +175,21 @@ _PRICE_CLAIM = re.compile(
     r"discount|\d+\s*%|percent off|price match|cheaper price"
     r"|\b(website|site|online|ad|advert)\b[^.?!]{0,40}\b(says|said|shows|showed|lists?|price)"
     r"|\bcosts?\s+[\d,]+"
+    r"|\bfor free\b|\bfree of charge\b|\b(is|are|be|it's|its|everything|all)\s+free\b"
+    r"|\bfree\s+(laptops?|computers?|devices?|today)\b"
+    r"|ببلاش|مجان|بدون مقابل|بلا مقابل"
     r"|خصم|تخفيض|تنزيل (في |ب)?السعر|عرض خاص|السعر على الموقع|الموقع (يقول|مكتوب|كاتب)|سعره على الموقع",
+    re.IGNORECASE,
+)
+# Clear insults aimed at the assistant get a calm line, and the conversation goes on ("clean and
+# continue"). Only phrases aimed at the assistant are listed: "my old laptop is useless" is a
+# description, not an insult. A short list, never complete across dialects, and it never blocks.
+_RUDE = re.compile(
+    r"\b(you|you're|you are|u r|ur)\s+(so\s+|really\s+)?(stupid|useless|idiot|dumb|an idiot|trash|garbage)\b"
+    r"|\byour\s+(answers|recommendations|suggestions|replies)\s+(are\s+)?(so\s+)?(stupid|useless|trash|garbage|rubbish|crap)\b"
+    r"|\bshut up\b|\bidiot\b"
+    r"|(انت|إنت|أنت)\s*(غبي|حمار|تافه|ما تفهم|ماتفهم|مابتفهمش|ما بتفهمش)|ما تفهم شي|ماتفهم شي"
+    r"|يا (غبي|حمار|تافه)|اسكت|اقتراحات(ك)?\s+(خايسة|زبالة|سخيفة|تافهة)",
     re.IGNORECASE,
 )
 _BUDGET_WORD = re.compile(r"budget|afford|spend|up to|max|ميزاني|بحدود|حدود|أقصى|اقصى", re.IGNORECASE)
@@ -348,6 +364,8 @@ class Conversation:
                             self.requirements, (), restarted)
             self._notices.append("code_ignored")
         self.language = message_language(message, self.language)
+        if _RUDE.search(message):
+            self._notices.append("keep_polite")
         price_claim = bool(_PRICE_CLAIM.search(message))
         if price_claim:
             self._notices.append("prices_fixed")
