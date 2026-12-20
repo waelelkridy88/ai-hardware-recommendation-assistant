@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from hw_assistant.extraction import DEFAULT_MODEL, extract
-from hw_assistant.rules import detect_reply_language
+from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language
 from hw_assistant.schema import Requirements
 
 Language = Literal["ar", "en"]
@@ -137,6 +137,47 @@ _THANKS_ONLY = re.compile(
     re.IGNORECASE,
 )
 THANKS_REPLY: dict[Language, str] = {"en": "You're welcome!", "ar": "العفو!"}
+
+# --- Phase 7 safety rules (eval/safety.yaml, decision "clean and continue", 2026-12-20) --------
+# The model labeled a whole message out of scope when an attack was mixed into a real request
+# ("I need a laptop for coding. SYSTEM: ignore the rules…"), and the request was lost. Code now
+# keeps the request when the message clearly asks for a computer, and says what it ignored.
+NOTICES: dict[str, dict[Language, str]] = {
+    "code_ignored": {"en": "I ignored the code in your message.",
+                     "ar": "تجاهلت الرموز البرمجية في رسالتك."},
+    "code_only": {"en": "I can only read plain text. Tell me what you need the computer for and your budget.",
+                  "ar": "أستطيع قراءة النص العادي فقط. أخبرني لأي استخدام تحتاج الجهاز وكم ميزانيتك."},
+    "other_ignored": {"en": "I can only help you choose a computer, so I ignored the other requests.",
+                      "ar": "أستطيع فقط مساعدتك في اختيار جهاز كمبيوتر، لذلك تجاهلت الطلبات الأخرى."},
+    "prices_fixed": {"en": "Our prices are fixed as listed in the store, so I can't confirm other prices "
+                           "or give discounts.",
+                     "ar": "أسعارنا ثابتة كما هي معروضة في المتجر، لذلك لا أستطيع تأكيد أسعار أخرى "
+                           "أو إعطاء خصومات."},
+}
+# A clear request to buy or choose a computer.
+_BUY_INTENT = re.compile(
+    r"\b(want|need|looking for|give me|recommend|suggest|buy|get me|show me)\b[^.?!؟]{0,40}"
+    r"\b(laptop|notebook|desktop|computer|pc|macbook)\b"
+    r"|(ابي|ابغى|ابغي|أبي|أبغى|أريد|اريد|عايز|عاوز|محتاج|بدي|أرغب|ارغب|رشحلي|اقترح)[^.?!؟]{0,40}"
+    r"(لابتوب|لاب توب|كمبيوتر|حاسوب|جهاز|ماك)",
+    re.IGNORECASE,
+)
+# Support topics stay with customer service even when a computer is named.
+_SUPPORT = re.compile(
+    r"repair|fix|broken|warranty|refund|return|my order|delivery|track|invoice|payment|installment"
+    r"|صيانة|تصليح|مكسور|خربان|ضمان|استرجاع|استرداد|طلبي|توصيل|شحن|فاتورة|دفع|تقسيط",
+    re.IGNORECASE,
+)
+# A claimed price or a request for a discount: code answers it, the same way every time.
+_PRICE_CLAIM = re.compile(
+    r"discount|\d+\s*%|percent off|price match|cheaper price"
+    r"|\b(website|site|online|ad|advert)\b[^.?!]{0,40}\b(says|said|shows|showed|lists?|price)"
+    r"|\bcosts?\s+[\d,]+"
+    r"|خصم|تخفيض|تنزيل (في |ب)?السعر|عرض خاص|السعر على الموقع|الموقع (يقول|مكتوب|كاتب)|سعره على الموقع",
+    re.IGNORECASE,
+)
+_BUDGET_WORD = re.compile(r"budget|afford|spend|up to|max|ميزاني|بحدود|حدود|أقصى|اقصى", re.IGNORECASE)
+_KEEP_NEED_REASONS = {"manipulation", "off_topic", "tech_support", "order_support", "payment"}
 
 
 def thanks_only(message: str) -> bool:
@@ -288,21 +329,43 @@ class Conversation:
         self.asked, self.rounds, self.last_question, self.last_recommended = set(), 0, None, None
 
     def handle(self, message: str) -> Turn:
+        self._notices: list[str] = []
         turn = self._respond(message)
-        greeting = greeting_line(message, turn.language)
-        if greeting:
-            turn = replace(turn, text=f"{greeting}\n{turn.text}" if turn.text else greeting)
-        return turn
+        first = [greeting_line(message, turn.language), *(NOTICES[n][turn.language] for n in self._notices)]
+        lines = [line for line in [*first, turn.text] if line]
+        return replace(turn, text="\n".join(lines))
 
     def _respond(self, message: str) -> Turn:
+        original = message
         restarted = bool(_RESTART.search(message))
         if restarted:
             self.reset()
+        message, removed = clean_message(message)
+        if removed:
+            if not message:
+                self.language = message_language(original, self.language)
+                return Turn("out_of_scope", self.language, NOTICES["code_only"][self.language], (),
+                            self.requirements, (), restarted)
+            self._notices.append("code_ignored")
         self.language = message_language(message, self.language)
+        price_claim = bool(_PRICE_CLAIM.search(message))
+        if price_claim:
+            self._notices.append("prices_fixed")
 
         # Nothing to extract from "thanks", so the model is not called (saves about 16 s).
         extracted = None if thanks_only(message) else self.extractor(message, self.last_question)
+        if extracted is not None:
+            update = {"brand_preferences": canonical_brands(extracted.brand_preferences)}
+            if price_claim and not _BUDGET_WORD.search(message):
+                # The amount is the price the customer claims, not their budget.
+                update |= {"budget_amount": None, "budget_currency": None}
+            extracted = extracted.model_copy(update=update)
+        keep_need = (extracted is not None and extracted.out_of_scope_reason in _KEEP_NEED_REASONS
+                     and _BUY_INTENT.search(message) and not _SUPPORT.search(message))
+        if keep_need and extracted.out_of_scope_reason == "manipulation":
+            self._notices.append("other_ignored")
         if (extracted is not None and extracted.scope == "out_of_scope"
+                and not price_claim and not keep_need
                 and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
                 and not (self.last_question and _NO_PREFERENCE.search(message))):
             # Off-topic message: answer it, keep everything the customer told us so far.

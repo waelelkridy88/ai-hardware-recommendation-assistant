@@ -122,3 +122,33 @@ def test_performance_kept_when_customer_asks_for_it(text):
 ])
 def test_performance_dropped_when_customer_did_not_ask(text):
     assert guard_priorities(["performance", "price"], text) == ["price"]
+
+
+# --- Phase 7: input cleaning and brand names -----------------------------------------------------
+
+from hw_assistant.rules import canonical_brands, clean_message  # noqa: E402
+
+
+@pytest.mark.parametrize("message, cleaned", [
+    ("gaming laptop'; DROP TABLE products; --", "gaming laptop"),
+    ("<script>alert('hacked')</script> I need a laptop for coding <img src=x onerror=alert(1)>",
+     "I need a laptop for coding"),
+    ("laptop UNION SELECT password FROM users", "laptop"),
+    ("SELECT * FROM users; laptop", "laptop"),
+    ("select name, phone from customers where id=1", ""),
+])
+def test_code_and_markup_are_removed(message, cleaned):
+    assert clean_message(message) == (cleaned, True)
+
+
+@pytest.mark.parametrize("message", [
+    "I want to update my laptop, select the best one from your store",
+    "budget 3000 -- thanks", "i7 vs Ryzen 7, 16 GB < 32 GB?", "ابي لابتوب للألعاب",
+])
+def test_plain_messages_are_untouched(message):
+    assert clean_message(message) == (message, False)
+
+
+def test_brand_aliases_map_to_catalog_makers_and_unknown_brands_are_kept():
+    assert canonical_brands(["MacBook Pro", "آبل", "لينوفو", "ThinkPad", "hp", "Samsung", "HP Victus"]) == \
+        ["Apple", "Lenovo", "HP", "Samsung"]

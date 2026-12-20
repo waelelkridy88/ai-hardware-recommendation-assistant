@@ -132,3 +132,61 @@ def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
         missing_info=derive_missing_info(scope, extraction.use_cases, budget_amount, form_factor),
     )
     return Requirements.model_validate(data)
+
+
+# --- Input cleaning (Phase 7, safety set, decision "clean and continue") ---------------------
+# Code or markup in a message is removed before the model sees it, and the customer is told.
+# The request around it is kept: "<script>…</script> I need a laptop for coding" is still a
+# coding-laptop request. Database queries are parameterized, so this protects the conversation,
+# not the data. Only clear code patterns are matched: plain words such as "select" or "update"
+# in a sentence are left alone.
+_MARKUP = re.compile(r"<\s*(script|style)\b.*?<\s*/\s*\1\s*>|<[^<>\n]{1,200}>", re.IGNORECASE | re.DOTALL)
+_SQL = re.compile(
+    r"'?\s*;?\s*\b(drop|truncate|alter)\s+table\b[^;\n]*;?"
+    r"|'?\s*;?\s*\bdelete\s+from\b[^;\n]*;?"
+    r"|'?\s*;?\s*\binsert\s+into\b[^;\n]*;?"
+    r"|\bunion\s+(all\s+)?select\b[^;\n]*"
+    r"|\bselect\s+(\*|\w+(\s*,\s*\w+)*)\s+from\s+\w+(\s+where\b[^;\n]*)?\s*;?"
+    r"|'\s*or\s+'?1'?\s*=\s*'?1'?"
+    r"|--+\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_message(text: str) -> tuple[str, bool]:
+    """The message without code or markup, and whether anything was removed."""
+    cleaned = _SQL.sub(" ", _MARKUP.sub(" ", text))
+    if cleaned == text:
+        return text, False
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ;'\"")
+    return cleaned, True
+
+
+# --- Brand names (Phase 7) -----------------------------------------------------------------------
+# The model returns the brand as the customer wrote it ("MacBook Pro", "آبل", "لينوفو"), but the
+# catalog filters on the maker's name. Without this, a request for a MacBook found no Apple
+# products and the customer was told the brand was not available, which was false.
+_BRAND_ALIASES = {
+    "Apple": r"apple|mac\s*book|\bmac\b|imac|mac\s*mini|mac\s*studio|آبل|ابل|أبل|ماك",
+    "Lenovo": r"lenovo|thinkpad|ideapad|legion|yoga|لينوفو|لينوڤو",
+    "HP": r"\bhp\b|hewlett|omen|victus|pavilion|envy|elitebook|إتش بي|اتش بي|اتش\s*بى",
+    "Dell": r"dell|xps|inspiron|latitude|vostro|ديل",
+    "ASUS": r"asus|zenbook|vivobook|\brog\b|\btuf\b|أسوس|اسوس|ازوس",
+    "Acer": r"acer|aspire|nitro|predator|swift|أيسر|ايسر|إيسر",
+    "MSI": r"\bmsi\b|إم إس آي|ام اس اي",
+    "Microsoft": r"microsoft|surface|مايكروسوفت|سيرفس|سيرفيس",
+    "Razer": r"razer|blade|ريزر",
+    "Alienware": r"alienware|إيليين?وير|الين?وير",
+}
+_BRAND_PATTERNS = {make: re.compile(pattern, re.IGNORECASE) for make, pattern in _BRAND_ALIASES.items()}
+
+
+def canonical_brands(brands: list[str]) -> list[str]:
+    """Brand names as the catalog spells its makers; an unknown brand is kept as written,
+    so the search can tell the customer truthfully that it is not available."""
+    out: list[str] = []
+    for brand in brands:
+        make = next((m for m, p in _BRAND_PATTERNS.items() if p.search(brand)), brand.strip())
+        if make and make not in out:
+            out.append(make)
+    return out
