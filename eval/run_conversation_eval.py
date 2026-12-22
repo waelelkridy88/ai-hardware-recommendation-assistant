@@ -76,6 +76,7 @@ def check_expectations(expect: dict, turn, criteria, status) -> list[str]:
         "ranking_status": status,
         "restarted": turn.restarted,
         "office_assumed": OFFICE_ASSUMED[turn.language] in turn.text,
+        "screen_size": turn.screen_size,
     }
     problems = []
     for key, wanted in expect.items():
@@ -134,7 +135,8 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
         first_words = extraction_seconds        # the reply, or the product cards (below)
         if turn.action == "recommend":
             start = time.perf_counter()
-            result = recommend(conn, turn.requirements, above_budget=turn.above_budget)
+            result = recommend(conn, turn.requirements, above_budget=turn.above_budget,
+                               screen_size=turn.screen_size)
             first_words += time.perf_counter() - start
             status = result.status
             explained = explain(result, turn.requirements.use_cases, turn.language, makes)

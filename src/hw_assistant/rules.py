@@ -113,6 +113,12 @@ def clean_budget(amount: float | None, currency: str | None) -> tuple[float | No
     return amount, currency
 
 
+def positive_or_none(value: float | None) -> float | None:
+    """A weight or battery limit must be positive. Prompt v7 filled 0 for "Hi, I need a new
+    computer", and a weight limit of 0 kg filtered out every product (eval, 2026-12-22)."""
+    return value if value is not None and value > 0 else None
+
+
 def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
     """Combine the LLM's extraction with the code-owned fields into full Requirements."""
     form_factor = guard_form_factor(extraction.form_factor, text)
@@ -126,6 +132,8 @@ def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
         out_of_scope_reason=reason,
         budget_amount=budget_amount,
         budget_currency=budget_currency,
+        max_weight_kg=positive_or_none(extraction.max_weight_kg),
+        min_battery_hours=positive_or_none(extraction.min_battery_hours),
         form_factor=form_factor,
         priorities=guard_priorities(extraction.priorities, text),
         reply_language=detect_reply_language(text),
@@ -179,6 +187,39 @@ _BRAND_ALIASES = {
     "Alienware": r"alienware|إيليين?وير|الين?وير",
 }
 _BRAND_PATTERNS = {make: re.compile(pattern, re.IGNORECASE) for make, pattern in _BRAND_ALIASES.items()}
+
+
+# --- Screen size (user test, 2026-12-22: "medium size" was silently ignored) -----------------
+# Code reads the size words; the model is not asked, so the extraction prompt is unchanged.
+ScreenSize = Literal["small", "medium", "large"]
+_SIZE_WORDS: list[tuple[str, re.Pattern]] = [
+    ("any", re.compile(r"\bany size\b|\bsize doesn'?t matter\b|أي حجم|اي حجم|الحجم مش مهم|الحجم لا يهم", re.I)),
+    ("small", re.compile(
+        r"\b(small|compact|mini)[ -](sized? |screen |display )?(laptop|notebook|screen|display|size|one)\b"
+        r"|\bcompact\b|\bsmall size\b"
+        r"|(حجم|شاشة|شاشه|مقاس|لابتوب|لاب توب) ?(صغير|صغيرة|صغيره)", re.I)),
+    ("medium", re.compile(
+        r"\b(medium|mid|middle|average)[ -](sized?|screen|display|laptop)\b|\bmedium\b"
+        r"|(حجم|شاشة|شاشه|مقاس) ?(وسط|متوسط|متوسطة|متوسطه|نص نص)", re.I)),
+    ("large", re.compile(
+        r"\b(large|big)[ -](sized? |screen |display )?(laptop|notebook|screen|display|size|one)\b"
+        r"|(حجم|شاشة|شاشه|مقاس|لابتوب|لاب توب) ?(كبير|كبيرة|كبيره)", re.I)),
+]
+_INCHES = re.compile(r"(\d{2}(?:\.\d)?)\s*(?:-?\s*inch(?:es)?|\"|''|بوصة|بوصه|انش|إنش)", re.I)
+
+
+def screen_size(text: str) -> ScreenSize | Literal["any"] | None:
+    """The screen size the customer asks for, "any" when they say size does not matter,
+    else None. Words like "a suitable size" (حجم مناسب) are not a size."""
+    for size, pattern in _SIZE_WORDS:
+        if pattern.search(text):
+            return size  # type: ignore[return-value]
+    inches = _INCHES.search(text)
+    if inches:
+        value = float(inches.group(1))
+        if 10 <= value <= 19:
+            return "small" if value < 14.6 else "medium" if value < 16 else "large"
+    return None
 
 
 def canonical_brands(brands: list[str]) -> list[str]:

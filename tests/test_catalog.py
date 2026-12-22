@@ -113,3 +113,27 @@ def test_above_budget_shows_the_most_affordable_suitable_products(conn):
     assert all(r.over_budget_by_aed == r.product.price - 1000 for r in result.items)
     assert len({(r.product.make, r.product.model) for r in result.items}) == 3
     assert all(r.product.in_stock and r.product.type == "laptop" for r in result.items)
+
+
+# --- Screen size (user test, 2026-12-22) ---------------------------------------------------
+
+def test_medium_size_keeps_only_15_inch_class_laptops(conn):
+    from hw_assistant.ranking import recommend
+    result = recommend(conn, _study_laptop(4000), screen_size="medium")
+    assert result.items and not result.size_relaxed and result.screen_size == "medium"
+    assert all(Decimal("14.6") <= r.product.screen_inches <= Decimal("15.9") for r in result.items)
+
+
+def test_size_with_nothing_fitting_falls_back_to_other_sizes(conn):
+    from hw_assistant.ranking import recommend
+    req = _study_laptop(2000)   # every laptop up to 2,000 AED is 15.6 inches
+    result = recommend(conn, req, screen_size="small")
+    assert result.items and result.size_relaxed and result.screen_size == "small"
+    assert [r.product.code for r in result.items] == [r.product.code for r in recommend(conn, req).items]
+
+
+def test_above_budget_also_respects_the_size(conn):
+    from hw_assistant.ranking import recommend
+    result = recommend(conn, _study_laptop(1000), above_budget=True, screen_size="medium")
+    assert result.status == "above_budget" and not result.size_relaxed
+    assert all(Decimal("14.6") <= r.product.screen_inches <= Decimal("15.9") for r in result.items)

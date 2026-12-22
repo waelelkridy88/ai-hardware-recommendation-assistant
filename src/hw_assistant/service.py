@@ -71,6 +71,17 @@ _ABOVE = {
     "en": "As you asked, these are the most affordable suitable options above your budget of {budget} AED.",
     "ar": "كما طلبت، هذه أنسب الخيارات الأقل سعراً فوق ميزانيتك البالغة {budget} درهم.",
 }
+_SIZE_NAMES = {
+    "small": {"en": "small (up to 14.5 inches)", "ar": "صغير (حتى 14.5 بوصة)"},
+    "medium": {"en": "medium (15 to 15.6 inches)", "ar": "متوسط (15 إلى 15.6 بوصة)"},
+    "large": {"en": "large (16 inches or more)", "ar": "كبير (16 بوصة أو أكثر)"},
+}
+_SIZE_APPLIED = {"en": "Laptop screen size: {size}, as you asked.",
+                 "ar": "حجم شاشة اللابتوب: {size}، كما طلبت."}
+_SIZE_RELAXED = {
+    "en": "No laptop with a {size} screen fits your needs and budget, so I'm showing other sizes.",
+    "ar": "لا يوجد لابتوب بشاشة بحجم {size} يناسب احتياجاتك وميزانيتك، لذلك أعرض لك أحجاماً أخرى.",
+}
 _UNCONVERTED = {
     "en": "I can't convert {currency} yet, so I haven't set a price limit. Please give your budget in AED.",
     "ar": "لا أستطيع تحويل {currency} حالياً، لذلك لم أضع حداً للسعر. يرجى ذكر ميزانيتك بالدرهم.",
@@ -109,6 +120,9 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
                                                  aed=_amount(criteria.max_price_aed)))
     if criteria.budget_unconverted_currency:
         notes.append(_UNCONVERTED[language].format(currency=criteria.budget_unconverted_currency))
+    if result.screen_size in _SIZE_NAMES and result.items:
+        size = _SIZE_NAMES[result.screen_size][language]
+        notes.append((_SIZE_RELAXED if result.size_relaxed else _SIZE_APPLIED)[language].format(size=size))
     if result.status == "no_match":
         notes.append(_NO_MATCH[language])
         if result.lowest_suitable_price is not None:
@@ -213,8 +227,9 @@ class Pipeline:
 
         if turn.action == "recommend":
             start = time.perf_counter()
-            result = (self.recommender(turn.requirements, above_budget=True) if turn.above_budget
-                      else self.recommender(turn.requirements))
+            options = {k: v for k, v in (("above_budget", turn.above_budget),
+                                         ("screen_size", turn.screen_size)) if v}
+            result = self.recommender(turn.requirements, **options)
             use_cases = turn.requirements.use_cases
             templates = self.explainer(result, use_cases, language, 0)
             llm_count = min(self.llm_items, len(result.items))
@@ -265,9 +280,10 @@ def default_pipeline() -> Pipeline:
     from hw_assistant.explanation import DEFAULT_EXPLAIN_VERSION
     from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, warm_up
 
-    def recommender(req: Requirements, above_budget: bool = False) -> RecommendationResult:
+    def recommender(req: Requirements, above_budget: bool = False,
+                    screen_size: str | None = None) -> RecommendationResult:
         with connect() as conn:
-            return recommend(conn, req, above_budget=above_budget)
+            return recommend(conn, req, above_budget=above_budget, screen_size=screen_size)
 
     makes: set[str] = set()
 

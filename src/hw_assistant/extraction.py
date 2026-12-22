@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from hw_assistant.rules import derive_requirements
 from hw_assistant.schema import LLMExtraction, Requirements
 
-DEFAULT_PROMPT_VERSION = "v6-jobs"
+DEFAULT_PROMPT_VERSION = "v7-jobs-scoped"
 DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"  # selected in Phase 1, see ADR-0001
 # How long Ollama keeps the model in memory after the last request. Its default is 5 minutes;
 # loading the model again took 66-76 s on the development machine (Phase 6 live tests), so
@@ -165,6 +165,34 @@ _V5_USES_END = "- Browsing the internet or watching lectures online is part of s
 assert PROMPTS["v5-compact"].count(_V5_USES_END) == 1
 PROMPTS["v6-jobs"] = PROMPTS["v5-compact"].replace(_V5_USES_END, _V5_USES_END + _JOBS)
 
+# v7 (2026-12-22): with v6, an answer to the budget question that names no activity
+# ("عايزة لابتوب حجم وسط وميزانيه ف حدود الالف") was read as office in 6 of 6 runs, replacing
+# the customer's "study" (v5: study, 6 of 6). The job line now applies only when a job is
+# stated, and a message with no activity returns no use case. 3 of 3 runs each: that answer
+# keeps study, "I'm a software developer ... for my work" gives programming only (v6: office
+# and programming), vague work stays office, an architect stays cad.
+# A laptop for the customer's child counts as study: with the "no activity" line, "أبغى لابتوب
+# لإبني الطلب" (a typo of "my son the student") lost the study that v5 and v6 read.
+PROMPTS["v7-jobs-scoped"] = PROMPTS["v6-jobs"].replace(
+    "- study: school, university, college, lectures, homework, student.",
+    "- study: school, university, college, lectures, homework, student, a computer for the customer's child"
+    " (for my son, for my daughter, for my kids).",
+).replace(
+    "Arabic: مدرسة، جامعة، دراسة، محاضرات.",
+    "Arabic: مدرسة، جامعة، دراسة، محاضرات، طالب، لابني، لإبني، لبنتي، للأولاد.",
+).replace(
+    "- Job titles: map the customer's job to its activity.",
+    "- Job titles: only when the customer says their job, map it to its activity.",
+).replace(
+    '  "engineer" or "مهندس" with no field -> office.',
+    '  "engineer" or "مهندس" with no field -> office.\n'
+    "- If the message names no activity and no job (for example it only gives a budget, a size or a device type),"
+    " use_cases is [].",
+)
+assert PROMPTS["v7-jobs-scoped"].count("use_cases is []") == 1
+assert PROMPTS["v7-jobs-scoped"].count("for my daughter") == 1
+assert PROMPTS["v7-jobs-scoped"].count("لإبني") == 1
+
 # The JSON schema the model must fill, per prompt version.
 _LLM_SCHEMAS: dict[str, type[BaseModel]] = {
     "v2-baseline": Requirements,
@@ -172,6 +200,7 @@ _LLM_SCHEMAS: dict[str, type[BaseModel]] = {
     "v4-hybrid": LLMExtraction,
     "v5-compact": LLMExtraction,
     "v6-jobs": LLMExtraction,
+    "v7-jobs-scoped": LLMExtraction,
 }
 
 

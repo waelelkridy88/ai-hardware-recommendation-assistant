@@ -332,3 +332,10 @@ def test_which_one_after_a_recommendation_names_the_best_match():
     assert reply["action"] == "answer" and RESULT.items[0].product.name in reply["text"]
     assert GOOD_WHY in reply["text"]           # the checked explanation the customer already saw
     assert not any(e["type"] == "products" for e in out)
+
+
+def test_size_notes():
+    applied = replace(RESULT, screen_size="medium")
+    assert "Laptop screen size: medium (15 to 15.6 inches), as you asked." in result_notes(applied, [], "en")
+    relaxed = replace(RESULT, screen_size="small", size_relaxed=True)
+    assert any("No laptop with a small (up to 14.5 inches) screen" in n for n in result_notes(relaxed, [], "en"))

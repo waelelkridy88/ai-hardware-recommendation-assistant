@@ -152,3 +152,46 @@ def test_plain_messages_are_untouched(message):
 def test_brand_aliases_map_to_catalog_makers_and_unknown_brands_are_kept():
     assert canonical_brands(["MacBook Pro", "آبل", "لينوفو", "ThinkPad", "hp", "Samsung", "HP Victus"]) == \
         ["Apple", "Lenovo", "HP", "Samsung"]
+
+
+# --- Screen size (user test, 2026-12-22) ---------------------------------------------------
+
+from hw_assistant.rules import screen_size  # noqa: E402
+
+
+@pytest.mark.parametrize("text, size", [
+    ("عايزة لابتوب حجم وسط وميزانيه ف حدود الالف", "medium"),
+    ("medium size laptop please", "medium"),
+    ("a mid-size laptop", "medium"),
+    ("شاشة متوسطة", "medium"),
+    ("I want a small laptop", "small"),
+    ("something compact for travel", "small"),
+    ("لابتوب صغير", "small"),
+    ("big screen laptop for movies", "large"),
+    ("شاشة كبيرة", "large"),
+    ("15.6 inch laptop", "medium"),
+    ("13\" screen", "small"),
+    ("17 بوصة", "large"),
+    ("any size is fine", "any"),
+    ("الحجم مش مهم", "any"),
+])
+def test_screen_size_words(text, size):
+    assert screen_size(text) == size
+
+
+@pytest.mark.parametrize("text", [
+    "حجم مناسب وسعر مناسب",            # "a suitable size" is not a size
+    "small budget, 2000 AED",          # small budget, not a small laptop
+    "a big upgrade for gaming",
+    "16 GB RAM and 512 GB SSD",
+    "budget 4000",
+])
+def test_not_a_screen_size(text):
+    assert screen_size(text) is None
+
+
+def test_zero_weight_and_battery_mean_no_limit():
+    """Prompt v7 filled 0 for "Hi, I need a new computer"; 0 kg filtered out every product."""
+    from hw_assistant.rules import positive_or_none
+    assert positive_or_none(0) is None and positive_or_none(-1) is None and positive_or_none(None) is None
+    assert positive_or_none(1.3) == 1.3

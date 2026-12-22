@@ -11,7 +11,7 @@ produced here (Phase 5). Decisions agreed on 2026-12-16:
 3. Top 3 by default, never two products with the same make + model.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Literal
 
@@ -25,6 +25,13 @@ OVER_BUDGET_LIMIT = Decimal("1.15")
 DEFAULT_TOP_N = 3
 _SPEC_COLUMNS = {"cpu_tier": "cpu_tier", "gpu_tier": "gpu_tier", "ram_gb": "ram_gb", "storage_gb": "storage_gb"}
 _RANKABLE_PRIORITIES = {"performance", "portability", "price"}
+
+# Screen-size bands, in inches (decision 2026-12-22). Desktops have no screen and always pass.
+SIZE_BANDS: dict[str, tuple[Decimal | None, Decimal | None]] = {
+    "small": (None, Decimal("14.5")),            # 12 to 14.5 inches
+    "medium": (Decimal("14.6"), Decimal("15.9")),  # 15 to 15.6 inches
+    "large": (Decimal("16.0"), None),            # 16 inches or more
+}
 
 Status = Literal["ok", "over_budget_only", "no_match", "brand_not_available", "above_budget"]
 
@@ -51,6 +58,8 @@ class RecommendationResult:
     # With a budget and nothing suitable within it: the lowest price of a suitable product,
     # so the customer is told where suitable products start (user test, 2026-12-22).
     lowest_suitable_price: Decimal | None = None
+    screen_size: str | None = None   # the size the customer asked for
+    size_relaxed: bool = False       # no product of that size fitted, so other sizes are shown
 
 
 def specs_met(product: Product, recommended: Specs) -> tuple[str, ...]:
@@ -103,6 +112,17 @@ def _recommendation(product: Product, criteria: SearchCriteria) -> Recommendatio
     return Recommendation(product, len(met), met, over, under)
 
 
+def fits_size(product: Product, size: str | None) -> bool:
+    if size is None or product.screen_inches is None:
+        return True
+    low, high = SIZE_BANDS[size]
+    return (low is None or product.screen_inches >= low) and (high is None or product.screen_inches <= high)
+
+
+def _find(conn: psycopg.Connection, size: str | None, **filters) -> list[Product]:
+    return [p for p in find_products(conn, **filters) if fits_size(p, size)]
+
+
 def _brand_filter(products: list[Product], brands: list[str]) -> list[Product]:
     if not brands:
         return products
@@ -112,7 +132,26 @@ def _brand_filter(products: list[Product], brands: list[str]) -> list[Product]:
 
 def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAULT_TOP_N,
               include_over_budget: bool = False, criteria: SearchCriteria | None = None,
-              above_budget: bool = False) -> RecommendationResult:
+              above_budget: bool = False, screen_size: str | None = None) -> RecommendationResult:
+    """`screen_size` (small, medium, large) filters laptops by screen. When no product of that
+    size fits, the search runs again without it and says so (size_relaxed): a customer is better
+    served by a near match than by "nothing fits" over a soft preference."""
+    options = dict(top_n=top_n, include_over_budget=include_over_budget, criteria=criteria,
+                   above_budget=above_budget)
+    if screen_size not in SIZE_BANDS:
+        return _search(conn, req, size=None, **options)
+    sized = _search(conn, req, size=screen_size, **options)
+    if sized.items:
+        return replace(sized, screen_size=screen_size)
+    plain = _search(conn, req, size=None, **options)
+    if plain.items:
+        return replace(plain, screen_size=screen_size, size_relaxed=True)
+    return replace(sized, screen_size=screen_size)
+
+
+def _search(conn: psycopg.Connection, req: Requirements, *, size: str | None, top_n: int,
+            include_over_budget: bool, criteria: SearchCriteria | None,
+            above_budget: bool) -> RecommendationResult:
     """`above_budget`: the customer asked to see products above their budget (decision #12 in the
     problem brief). Then the most affordable suitable products above the budget are shown, each
     labeled with how much it is over; the one-product, 15% limit does not apply."""
@@ -123,7 +162,7 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
     budget = criteria.max_price_aed
 
     if above_budget and budget is not None:
-        above = [p for p in _brand_filter(find_products(conn, **dict(filters, max_price=None), limit=1000),
+        above = [p for p in _brand_filter(_find(conn, size, **dict(filters, max_price=None), limit=1000),
                                           req.brand_preferences) if p.price > budget]
         # The cheapest product of each family, so the lowest price shown is the one the
         # "start at" note gave.
@@ -138,13 +177,13 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
         items = [_recommendation(p, criteria) for p in rank(cheapest, criteria, priorities, top_n)]
         return RecommendationResult("above_budget" if items else "no_match", items, criteria, ignored)
 
-    in_budget = _brand_filter(find_products(conn, **filters, limit=1000), req.brand_preferences)
+    in_budget = _brand_filter(_find(conn, size, **filters, limit=1000), req.brand_preferences)
     items = [_recommendation(p, criteria) for p in rank(in_budget, criteria, priorities, top_n)]
 
     # Over-budget option: only with a known budget, and only when nothing fits or when asked.
     if budget is not None and (not items or include_over_budget):
         stretch = dict(filters, max_price=(budget * OVER_BUDGET_LIMIT).quantize(Decimal("0.01")))
-        over = [p for p in _brand_filter(find_products(conn, **stretch, limit=1000), req.brand_preferences)
+        over = [p for p in _brand_filter(_find(conn, size, **stretch, limit=1000), req.brand_preferences)
                 if p.price > budget]
         best = rank(over, criteria, priorities, top_n=1)
         if best and (best[0].make.lower(), best[0].model.lower()) not in {
@@ -153,13 +192,13 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
 
     if items:
         status: Status = "ok" if any(r.over_budget_by_aed is None for r in items) else "over_budget_only"
-    elif req.brand_preferences and find_products(conn, **filters, limit=1):
+    elif req.brand_preferences and _find(conn, size, **filters, limit=1000):
         status = "brand_not_available"  # products exist, just not in the requested brand
     else:
         status = "no_match"
     lowest = None
     if status == "no_match" and budget is not None:
-        suitable = _brand_filter(find_products(conn, **dict(filters, max_price=None), limit=1000),
+        suitable = _brand_filter(_find(conn, size, **dict(filters, max_price=None), limit=1000),
                                  req.brand_preferences)
         lowest = min((p.price for p in suitable), default=None)
     return RecommendationResult(status, items, criteria, ignored, lowest)

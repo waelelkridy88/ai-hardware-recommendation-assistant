@@ -204,3 +204,19 @@
       expect: {action: recommend, use_cases: [office], budget_aed: 5000, office_assumed: true}
     - customer: actually I do video editing for my job
       expect: {action: recommend, use_cases: [video_editing], budget_aed: 5000, office_assumed: false}
+
+# Added 2026-12-22 from the first user test: "medium size" was ignored. Code reads the size
+# (rules.screen_size) and the search keeps 15-inch-class laptops. The follow-ups after
+# "nothing fits" and "which one?" are the same session's other findings.
+- id: 19
+  title: Parent, school laptop, medium size, budget too low then above it (user test P0)
+  language: ar
+  turns:
+    - customer: عايزة جهاز لابني صف خامس يستخدمه لمتطلبات المدرسة ف كل المواد يتحمل تطبيقات دراسية وحجم مناسب وسعر مناسب ويكون سهل الاستخدام
+      expect: {action: ask, asked: [budget, form_factor], use_cases: [study]}
+    - customer: عايزة لابتوب حجم وسط وميزانيه ف حدود الالف
+      expect: {action: recommend, use_cases: [study], budget_aed: 1000, form_factor: laptop, ranking_status: no_match, screen_size: medium}
+    - customer: طب اقترح لى اللي فوق الالف
+      expect: {action: recommend, budget_aed: 1000, ranking_status: above_budget, screen_size: medium}
+    - customer: ترجحلى اي واحد فيهم ؟
+      expect: {action: answer}

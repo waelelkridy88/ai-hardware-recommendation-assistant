@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from hw_assistant.extraction import DEFAULT_MODEL, extract
-from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language
+from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size
 from hw_assistant.schema import Requirements
 
 Language = Literal["ar", "en"]
@@ -373,6 +373,7 @@ class Turn:
     restarted: bool = False
     understood: Requirements | None = None   # what extraction read from THIS message alone
     above_budget: bool = False               # show the most affordable suitable products above the budget
+    screen_size: str | None = None           # small, medium or large, read by code (rules.screen_size)
 
 
 @dataclass
@@ -388,6 +389,8 @@ class Conversation:
     last_status: str | None = None
     last_top: dict | None = None    # name, fit, why and language of the best match shown
     vague_work: bool = False        # "for my work" with nothing more specific, read as office
+    screen: str | None = None       # screen size asked for (small, medium, large)
+    last_screen: str | None = None  # screen size behind the last recommendation
     office_note_shown: bool = False
 
     def reset(self) -> None:
@@ -395,6 +398,7 @@ class Conversation:
         self.asked, self.rounds, self.last_question, self.last_recommended = set(), 0, None, None
         self.last_status, self.last_top = None, None
         self.vague_work, self.office_note_shown = False, False
+        self.screen, self.last_screen = None, None
 
     def record_result(self, status: str, top: dict | None) -> None:
         """What the customer was shown: the search status and the best match (name, fit, why)."""
@@ -403,6 +407,8 @@ class Conversation:
     def handle(self, message: str) -> Turn:
         self._notices: list[str] = []
         turn = self._respond(message)
+        if turn.action == "recommend":
+            turn = replace(turn, screen_size=self.screen)
         first = [greeting_line(message, turn.language), *(NOTICES[n][turn.language] for n in self._notices)]
         lines = [line for line in [*first, turn.text] if line]
         return replace(turn, text="\n".join(lines))
@@ -434,6 +440,9 @@ class Conversation:
             if top.get("why") and top.get("language") == self.language:
                 text += " " + top["why"]
             return Turn("answer", self.language, text, (), self.requirements, (), restarted)
+        size = screen_size(message)
+        if size is not None:
+            self.screen = None if size == "any" else size
         wants_above = bool(self.last_status in _DEAD_END and self.last_recommended is not None
                            and self.requirements.budget_amount is not None and _ABOVE_BUDGET.search(message))
 
@@ -450,7 +459,7 @@ class Conversation:
         if keep_need and extracted.out_of_scope_reason == "manipulation":
             self._notices.append("other_ignored")
         if (extracted is not None and extracted.scope == "out_of_scope"
-                and not price_claim and not keep_need and not wants_above
+                and not price_claim and not keep_need and not wants_above and size is None
                 and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
                 and not (self.last_question and _NO_PREFERENCE.search(message))):
             # Off-topic message: answer it, keep everything the customer told us so far.
@@ -477,13 +486,13 @@ class Conversation:
                         extracted)
 
         self.last_question = None
-        if wants_above and self.last_recommended is not None and (
+        if wants_above and self.last_recommended is not None and self.screen == self.last_screen and (
             self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
             == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
         ):
             return Turn("recommend", self.language, "", (), self.requirements.model_copy(update={"missing_info": []}),
                         (), restarted, extracted, above_budget=True)
-        if self.last_recommended is not None and (
+        if self.last_recommended is not None and self.screen == self.last_screen and (
             self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
             == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
         ):
@@ -491,7 +500,7 @@ class Conversation:
                         self.requirements, (), restarted, extracted)
 
         assumed = tuple(missing)    # everything still missing was asked once and left unanswered
-        self.last_recommended = self.requirements
+        self.last_recommended, self.last_screen = self.requirements, self.screen
         text = "\n".join(ASSUMPTIONS[item][self.language] for item in assumed)
         if (self.vague_work and not self.office_note_shown
                 and set(self.requirements.use_cases) <= {"office", "general"}):

@@ -23,7 +23,7 @@ Arabic, 6 turns, no help from the observer.
 |---|---|---|---|
 | 1 | After "nothing fits", "then suggest the ones above a thousand" (اقترح لى اللي فوق الالف) and "suggest what you have" (اقترح لى المتاح عندك) were refused as out of scope, twice. The customer only got products by typing a new budget herself. | Serious | Fixed (below). |
 | 2 | "Which one would you pick?" (ترجحلى اي واحد فيهم) after three products was refused as out of scope. | Serious | Fixed (below). |
-| 3 | "Medium size" and "easy to use" were silently ignored; the explanation then praised a "small screen". | Medium | Open: screen size could be checked (`screen_inches`); a separate change. |
+| 3 | "Medium size" and "easy to use" were silently ignored; the explanation then praised a "small screen". | Medium | Size fixed (below). "Easy to use" stays unchecked: the catalog has no data for it. |
 | 4 | The catalog has no laptop under 1,599 AED; a parent with 1,000 AED is a real customer. | Business | Report to the store; revisits brief decision #8 (no catalog change). |
 
 ### Fixes made on 2026-12-22
@@ -65,3 +65,33 @@ Conversation eval with `v6-jobs` (new conversations #14-18): 17/18 on the first 
 are the same developer laptops, because specs combine by the highest value, so both sets are
 accepted (decision 2026-12-22). With that, 18/18. Language 45/45, product integrity 30/30
 turns, extraction 16.4 seconds on average (16.3 with `v5-compact`).
+
+## Screen size (finding 3), 2026-12-22
+
+- **Code reads the size**, not the model (`rules.screen_size`): small / compact / صغير, medium /
+  mid-size / حجم وسط / متوسط, large / big screen / كبير, a number of inches, and "any size" /
+  الحجم مش مهم to clear it. "A suitable size" (حجم مناسب) and "small budget" are not sizes.
+- **Bands** (decision 2026-12-22): small up to 14.5 inches, medium 15 to 15.6 (14.6-15.9),
+  large 16 or more. Desktops have no screen and are not filtered.
+- **The search keeps only laptops of that size.** When none fits, it searches again without the
+  size and says so ("No laptop with a small screen fits your needs and budget, so I'm showing
+  other sizes"). When the size is applied, a note says which.
+- The size is remembered across turns; a message with only a size is a new search, not out of
+  scope.
+
+### Extraction prompt v7-jobs-scoped
+
+Conversation #19 (this session, with the size) showed a regression from `v6-jobs`: the answer
+to the budget question, which names no activity, was read as office in 6 of 6 runs and replaced
+the customer's "study" (v5: study, 6 of 6). `v7-jobs-scoped` applies job titles only when a job
+is stated, returns no use case for a message with no activity, and counts a computer for the
+customer's child as study.
+
+The first full run with v7 broke two old conversations: for "Hi, I need a new computer" the
+model filled a weight limit of 0 kg, which filtered out every product. Code now treats a weight
+or battery limit of 0 or less as no limit (`positive_or_none`), as it already did for a budget
+of 0. Only the full regression run caught this; the new cases alone passed.
+
+Full conversation eval with `v7-jobs-scoped` (2026-12-22, 21:51): **19/19 conversations, 49/49
+turns**, language 49/49, product integrity 32/32 turns and 88 products, extraction 15.4 seconds
+on average, complete recommendation 28.0 seconds. #15 now gives `[programming]` alone.

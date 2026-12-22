@@ -11,7 +11,7 @@ from hw_assistant.ranking import Status
 from hw_assistant.schema import UseCase
 
 DATASET = Path(__file__).resolve().parents[1] / "eval" / "conversations.yaml"
-KEYS = {"action", "asked", "use_cases", "budget_aed", "form_factor", "ranking_status", "restarted", "language", "office_assumed"}
+KEYS = {"action", "asked", "use_cases", "budget_aed", "form_factor", "ranking_status", "restarted", "language", "office_assumed", "screen_size"}
 
 
 def as_list(value):

@@ -587,7 +587,35 @@ def test_the_note_is_shown_once_and_not_after_a_correction():
 
 def test_v6_prompt_is_v5_plus_job_titles():
     from hw_assistant.extraction import DEFAULT_PROMPT_VERSION, PROMPTS
-    assert DEFAULT_PROMPT_VERSION == "v6-jobs"
+    assert DEFAULT_PROMPT_VERSION == "v7-jobs-scoped"
+    assert "use_cases is []" in PROMPTS["v7-jobs-scoped"] and "only when the customer says their job" in PROMPTS["v7-jobs-scoped"]
     assert PROMPTS["v6-jobs"].startswith(PROMPTS["v5-compact"].split("- Job titles")[0][:200])
     assert "مهندس معماري" in PROMPTS["v6-jobs"] and "-> cad" in PROMPTS["v6-jobs"]
     assert "- Job titles" not in PROMPTS["v5-compact"]
+
+
+# --- Screen size (user test, 2026-12-22) ---------------------------------------------------
+
+STUDY_4000 = req(use_cases=["study"], budget_amount=4000, budget_currency="AED", form_factor="laptop")
+
+
+def test_size_is_remembered_and_passed_to_the_search():
+    c, _ = chat({"study laptop 4000, medium size": STUDY_4000, "make it 5000": req(budget_amount=5000,
+                                                                                     budget_currency="AED")})
+    assert c.handle("study laptop 4000, medium size").screen_size == "medium"
+    assert c.handle("make it 5000").screen_size == "medium"
+
+
+def test_size_alone_after_a_recommendation_is_a_new_search_not_out_of_scope():
+    c, _ = chat({"study laptop 4000": STUDY_4000,
+                 "a bigger screen please, big screen": req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    c.handle("study laptop 4000")
+    turn = c.handle("a bigger screen please, big screen")
+    assert turn.action == "recommend" and turn.screen_size == "large"
+
+
+def test_any_size_clears_the_size():
+    c, _ = chat({"study laptop 4000, small laptop": STUDY_4000, "any size is fine": req()})
+    c.handle("study laptop 4000, small laptop")
+    turn = c.handle("any size is fine")
+    assert turn.action == "recommend" and turn.screen_size is None
