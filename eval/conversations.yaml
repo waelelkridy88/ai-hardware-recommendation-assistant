@@ -161,3 +161,46 @@
   turns:
     - customer: 3ayez laptop lel gaming w el budget 3500 dirham
       expect: {action: recommend, use_cases: [gaming], budget_aed: 3500, form_factor: laptop, ranking_status: ok}
+
+# Added 2026-12-22: "for my work" was always read as office work, with no word to the customer.
+# A named job now maps to its activity (extraction prompt v6-jobs); a vague "work" stays office,
+# and the assistant says it assumed office work (office_assumed).
+- id: 14
+  title: Vague "for my work" - office assumed and said
+  language: en
+  turns:
+    - customer: I want a laptop for my work with in 4000 AED
+      expect: {action: recommend, use_cases: [office], budget_aed: 4000, form_factor: laptop, ranking_status: ok, office_assumed: true}
+
+# 2026-12-22 decision: [office, programming] is accepted too. Specs combine by taking the highest
+# value per spec, so the products are the same developer laptops; only the summary line also
+# says "office". The office note must still not show.
+- id: 15
+  title: Named job - developer
+  language: en
+  turns:
+    - customer: I'm a software developer, I need a laptop for my work, budget 6000 AED
+      expect: {action: recommend, use_cases: [[programming], [office, programming]], budget_aed: 6000, form_factor: laptop, ranking_status: ok, office_assumed: false}
+
+- id: 16
+  title: Named job - architect, Egyptian Arabic
+  language: ar
+  turns:
+    - customer: أنا مهندس معماري وعايز لابتوب للشغل في حدود 8000 درهم
+      expect: {action: recommend, use_cases: [cad], budget_aed: 8000, form_factor: laptop, ranking_status: ok, office_assumed: false}
+
+- id: 17
+  title: Named office job - accountant (user test, 2026-12-22)
+  language: ar
+  turns:
+    - customer: أنا أعمل محاسب و أريد لاب توب مناسب للعمل في حدود 4000 درهم
+      expect: {action: recommend, use_cases: [office], budget_aed: 4000, form_factor: laptop, ranking_status: ok, office_assumed: false}
+
+- id: 18
+  title: Vague work, then the customer corrects it
+  language: en
+  turns:
+    - customer: laptop for work, 5000 AED
+      expect: {action: recommend, use_cases: [office], budget_aed: 5000, office_assumed: true}
+    - customer: actually I do video editing for my job
+      expect: {action: recommend, use_cases: [video_editing], budget_aed: 5000, office_assumed: false}

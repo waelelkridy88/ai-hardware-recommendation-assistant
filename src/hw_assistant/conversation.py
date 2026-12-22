@@ -29,7 +29,7 @@ from hw_assistant.schema import Requirements
 
 Language = Literal["ar", "en"]
 Item = Literal["use_case_details", "budget", "form_factor"]
-Action = Literal["ask", "recommend", "no_change", "out_of_scope"]
+Action = Literal["ask", "recommend", "no_change", "out_of_scope", "answer"]
 
 # Blocking items first (use case, budget), then the non-blocking device type.
 ASK_ORDER: tuple[Item, ...] = ("use_case_details", "budget", "form_factor")
@@ -67,6 +67,24 @@ ASSUMPTIONS: dict[Item, dict[Language, str]] = {
         "en": "You have no preference between laptop and desktop, so I'm showing both.",
         "ar": "لا تفضيل لديك بين اللابتوب والكمبيوتر المكتبي، لذلك أعرض لك الاثنين.",
     },
+}
+
+# "For my work" with no job or work software named: extraction reads it as office work
+# (decision 2026-12-22). Code states that assumption once, so a developer or a designer can
+# correct it, instead of quietly getting office laptops.
+_WORK_WORD = re.compile(r"\b(work|job|business|office)\b|(^|\s)و?(لل|ل|بال|ال|في ال)?(شغل|عمل|دوام|وظيفة)",
+                        re.IGNORECASE)
+_NAMED_OFFICE_WORK = re.compile(
+    r"\b(excel|word|powerpoint|outlook|teams|zoom|emails?|accountant|accounting|hr|sales|teacher|lawyer"
+    r"|secretary|admin|clerk|manager|banker|cashier)\b"
+    r"|محاسب|مدرس|معلم|محامي|سكرتير|إداري|اداري|موظف|إكسل|اكسل|وورد|زوم|إيميل|ايميل|بريد|مبيعات|بنك",
+    re.IGNORECASE,
+)
+OFFICE_ASSUMED: dict[Language, str] = {
+    "en": "I assumed office work (email, Excel, video calls). If your work involves programming, design, "
+          "video editing or engineering software, tell me and I'll update the suggestions.",
+    "ar": "افترضتُ أن عملك مكتبي (بريد إلكتروني، إكسل، اجتماعات فيديو). إذا كان عملك يشمل البرمجة أو التصميم "
+          "أو المونتاج أو برامج هندسية، أخبرني وسأحدّث الاقتراحات.",
 }
 
 # One reply per out-of-scope reason: small talk deserves a friendly answer, not a referral.
@@ -193,6 +211,32 @@ _RUDE = re.compile(
     re.IGNORECASE,
 )
 _BUDGET_WORD = re.compile(r"budget|afford|spend|up to|max|ميزاني|بحدود|حدود|أقصى|اقصى", re.IGNORECASE)
+# --- Follow-up requests (user test, 2026-12-22) ------------------------------------------------
+# After "nothing fits your budget", a customer asked "then suggest the ones above a thousand" and
+# "suggest what you have", and was refused twice: these messages carry no use, budget or device,
+# so the model labeled them out of scope. Code recognizes them now.
+_ABOVE_BUDGET = re.compile(
+    r"\b(above|over|more than|higher than)\s+(\d[\d,]*|my budget|the budget|that|it|this)\b"
+    r"|\bmore expensive\b|\bwhat (do )?you have\b|\bwhat'?s available\b"
+    r"|\bshow me (anything|what you have|the available ones)\b"
+    r"|اللي فوق|الي فوق|فوق ال|أعلى من|اعلى من|أغلى|اغلى|المتاح|المتوفر|الموجود عندك|اللي عندك|الي عندك",
+    re.IGNORECASE,
+)
+_DEAD_END = {"no_match", "over_budget_only"}
+# "Which one do you recommend?" after seeing the products: the ranking already knows.
+_WHICH_ONE = re.compile(
+    r"\bwhich (one|is (the )?best|would you (pick|choose|recommend|buy))\b|\bthe best one\b"
+    r"|\bwhat would you (pick|choose|buy)\b"
+    r"|أي واحد|اي واحد|أيهم|ايهم|أيها|ايها|ترجح|رجّح|رجح|انهي|أنهي|إنهي|أحسن واحد|احسن واحد|أفضل واحد"
+    r"|افضل واحد|الأفضل فيهم|الافضل فيهم|تنصحني بأي|تنصحني باي|ايش تنصح|شو تنصح",
+    re.IGNORECASE,
+)
+MAX_WHICH_ONE_CHARS = 80   # longer messages may carry new needs, so they go to the model
+PICK: dict[Language, str] = {
+    "en": "I'd pick the {name}: it is the best match for your needs, meeting {fit} of the 4 recommended specs.",
+    "ar": "أنصحك بـ {name}، فهو الأنسب لاحتياجاتك، ويحقق {fit} من 4 مواصفات موصى بها.",
+}
+
 _KEEP_NEED_REASONS = {"manipulation", "off_topic", "tech_support", "order_support", "payment"}
 
 
@@ -328,6 +372,7 @@ class Turn:
     assumptions: tuple[Item, ...]   # asked but not answered, so assumed
     restarted: bool = False
     understood: Requirements | None = None   # what extraction read from THIS message alone
+    above_budget: bool = False               # show the most affordable suitable products above the budget
 
 
 @dataclass
@@ -339,10 +384,21 @@ class Conversation:
     rounds: int = 0
     last_question: str | None = None
     last_recommended: Requirements | None = None   # requirements behind the last recommendation
+    # Set by the caller after the search (record_result), for follow-up questions.
+    last_status: str | None = None
+    last_top: dict | None = None    # name, fit, why and language of the best match shown
+    vague_work: bool = False        # "for my work" with nothing more specific, read as office
+    office_note_shown: bool = False
 
     def reset(self) -> None:
         self.requirements = empty_requirements(self.language)
         self.asked, self.rounds, self.last_question, self.last_recommended = set(), 0, None, None
+        self.last_status, self.last_top = None, None
+        self.vague_work, self.office_note_shown = False, False
+
+    def record_result(self, status: str, top: dict | None) -> None:
+        """What the customer was shown: the search status and the best match (name, fit, why)."""
+        self.last_status, self.last_top = status, top
 
     def handle(self, message: str) -> Turn:
         self._notices: list[str] = []
@@ -370,6 +426,17 @@ class Conversation:
         if price_claim:
             self._notices.append("prices_fixed")
 
+        if (self.last_top and _WHICH_ONE.search(message) and len(message) <= MAX_WHICH_ONE_CHARS
+                and not price_claim):
+            # Answered from the ranking, with no model call.
+            top = self.last_top
+            text = PICK[self.language].format(name=top["name"], fit=top["fit"])
+            if top.get("why") and top.get("language") == self.language:
+                text += " " + top["why"]
+            return Turn("answer", self.language, text, (), self.requirements, (), restarted)
+        wants_above = bool(self.last_status in _DEAD_END and self.last_recommended is not None
+                           and self.requirements.budget_amount is not None and _ABOVE_BUDGET.search(message))
+
         # Nothing to extract from "thanks", so the model is not called (saves about 16 s).
         extracted = None if thanks_only(message) else self.extractor(message, self.last_question)
         if extracted is not None:
@@ -383,7 +450,7 @@ class Conversation:
         if keep_need and extracted.out_of_scope_reason == "manipulation":
             self._notices.append("other_ignored")
         if (extracted is not None and extracted.scope == "out_of_scope"
-                and not price_claim and not keep_need
+                and not price_claim and not keep_need and not wants_above
                 and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
                 and not (self.last_question and _NO_PREFERENCE.search(message))):
             # Off-topic message: answer it, keep everything the customer told us so far.
@@ -393,6 +460,10 @@ class Conversation:
 
         if extracted is not None:
             self.requirements = merge(self.requirements, extracted, adds=adds_to_previous(message))
+            if _NAMED_OFFICE_WORK.search(message):
+                self.vague_work = False
+            elif "office" in extracted.use_cases and _WORK_WORD.search(message):
+                self.vague_work = True
         self.requirements = self.requirements.model_copy(update={"reply_language": self.language})
 
         missing = missing_items(self.requirements)
@@ -406,6 +477,12 @@ class Conversation:
                         extracted)
 
         self.last_question = None
+        if wants_above and self.last_recommended is not None and (
+            self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
+            == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
+        ):
+            return Turn("recommend", self.language, "", (), self.requirements.model_copy(update={"missing_info": []}),
+                        (), restarted, extracted, above_budget=True)
         if self.last_recommended is not None and (
             self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
             == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
@@ -416,6 +493,10 @@ class Conversation:
         assumed = tuple(missing)    # everything still missing was asked once and left unanswered
         self.last_recommended = self.requirements
         text = "\n".join(ASSUMPTIONS[item][self.language] for item in assumed)
+        if (self.vague_work and not self.office_note_shown
+                and set(self.requirements.use_cases) <= {"office", "general"}):
+            self.office_note_shown = True
+            text = "\n".join(filter(None, [text, OFFICE_ASSUMED[self.language]]))
         return Turn("recommend", self.language, text, (),
                     self.requirements.model_copy(update={"missing_info": []}), assumed, restarted,
                     extracted)

@@ -26,7 +26,7 @@ DEFAULT_TOP_N = 3
 _SPEC_COLUMNS = {"cpu_tier": "cpu_tier", "gpu_tier": "gpu_tier", "ram_gb": "ram_gb", "storage_gb": "storage_gb"}
 _RANKABLE_PRIORITIES = {"performance", "portability", "price"}
 
-Status = Literal["ok", "over_budget_only", "no_match", "brand_not_available"]
+Status = Literal["ok", "over_budget_only", "no_match", "brand_not_available", "above_budget"]
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,9 @@ class RecommendationResult:
     # Priorities the catalog cannot rank on yet (battery, durability, display quality),
     # so the assistant can say they were not used.
     ignored_priorities: list[str] = field(default_factory=list)
+    # With a budget and nothing suitable within it: the lowest price of a suitable product,
+    # so the customer is told where suitable products start (user test, 2026-12-22).
+    lowest_suitable_price: Decimal | None = None
 
 
 def specs_met(product: Product, recommended: Specs) -> tuple[str, ...]:
@@ -108,12 +111,32 @@ def _brand_filter(products: list[Product], brands: list[str]) -> list[Product]:
 
 
 def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAULT_TOP_N,
-              include_over_budget: bool = False, criteria: SearchCriteria | None = None) -> RecommendationResult:
+              include_over_budget: bool = False, criteria: SearchCriteria | None = None,
+              above_budget: bool = False) -> RecommendationResult:
+    """`above_budget`: the customer asked to see products above their budget (decision #12 in the
+    problem brief). Then the most affordable suitable products above the budget are shown, each
+    labeled with how much it is over; the one-product, 15% limit does not apply."""
     criteria = criteria or build_criteria(req)
     priorities = [p for p in req.priorities if p in _RANKABLE_PRIORITIES]
     ignored = [p for p in req.priorities if p not in _RANKABLE_PRIORITIES]
     filters = criteria.catalog_filters()
     budget = criteria.max_price_aed
+
+    if above_budget and budget is not None:
+        above = [p for p in _brand_filter(find_products(conn, **dict(filters, max_price=None), limit=1000),
+                                          req.brand_preferences) if p.price > budget]
+        # The cheapest product of each family, so the lowest price shown is the one the
+        # "start at" note gave.
+        cheapest, seen = [], set()
+        for product in sorted(above, key=lambda p: (p.price, p.id)):
+            family = (product.make.lower(), product.model.lower())
+            if family not in seen:
+                seen.add(family)
+                cheapest.append(product)
+            if len(cheapest) == top_n:
+                break
+        items = [_recommendation(p, criteria) for p in rank(cheapest, criteria, priorities, top_n)]
+        return RecommendationResult("above_budget" if items else "no_match", items, criteria, ignored)
 
     in_budget = _brand_filter(find_products(conn, **filters, limit=1000), req.brand_preferences)
     items = [_recommendation(p, criteria) for p in rank(in_budget, criteria, priorities, top_n)]
@@ -134,4 +157,9 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
         status = "brand_not_available"  # products exist, just not in the requested brand
     else:
         status = "no_match"
-    return RecommendationResult(status, items, criteria, ignored)
+    lowest = None
+    if status == "no_match" and budget is not None:
+        suitable = _brand_filter(find_products(conn, **dict(filters, max_price=None), limit=1000),
+                                 req.brand_preferences)
+        lowest = min((p.price for p in suitable), default=None)
+    return RecommendationResult(status, items, criteria, ignored, lowest)

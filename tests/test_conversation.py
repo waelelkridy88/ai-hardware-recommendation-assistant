@@ -479,3 +479,115 @@ def test_an_insult_gets_a_calm_line_and_the_conversation_goes_on(message, langua
 def test_describing_a_device_is_not_an_insult(message):
     c, _ = chat({message: req(use_cases=["office"])})
     assert not c.handle(message).text.startswith((NOTICES["keep_polite"]["en"], NOTICES["keep_polite"]["ar"]))
+
+
+# --- Follow-ups (user test, 2026-12-22) --------------------------------------------------------
+
+from hw_assistant.conversation import PICK  # noqa: E402
+
+STUDY_1000 = req(use_cases=["study"], budget_amount=1000, budget_currency="AED", form_factor="laptop")
+TOP = {"name": "ASUS Vivobook 15", "fit": 4, "why": "Light and fast for school work.", "language": "en"}
+
+
+def test_which_one_is_answered_from_the_ranking_without_a_model_call():
+    c, fake = chat({"study laptop 3000": STUDY_1000.model_copy(update={"budget_amount": 3000})})
+    c.handle("study laptop 3000")
+    c.record_result("ok", TOP)
+    calls = len(fake.contexts)
+    turn = c.handle("Which one would you pick?")
+    assert turn.action == "answer" and len(fake.contexts) == calls
+    assert turn.text == PICK["en"].format(name="ASUS Vivobook 15", fit=4) + " Light and fast for school work."
+
+
+def test_which_one_in_egyptian_arabic_gets_the_pick_without_an_english_explanation():
+    c, _ = chat({})
+    c.language = "ar"
+    c.record_result("ok", TOP)
+    turn = c.handle("ترجحلى اي واحد فيهم ؟")
+    assert turn.action == "answer" and turn.language == "ar"
+    assert turn.text == PICK["ar"].format(name="ASUS Vivobook 15", fit=4)   # the English "why" is left out
+
+
+def test_which_one_before_any_products_goes_to_the_model():
+    c, fake = chat({"which one is best for gaming?": req(use_cases=["gaming"])})
+    turn = c.handle("which one is best for gaming?")
+    assert turn.action != "answer" and fake.contexts
+
+
+@pytest.mark.parametrize("message", ["طب اقترح لى اللي فوق الالف", "طب اقترح لى المتاح عندك وفقا لمتطلباتي اللى قلتلك عليها",
+                                     "show me what you have", "ok, above 1000 then"])
+def test_after_nothing_fits_asking_for_more_shows_products_above_the_budget(message):
+    """User test (2026-12-22): both requests were refused as out of scope."""
+    c, _ = chat({"study laptop 1000": STUDY_1000,
+                 message: req(scope="out_of_scope", out_of_scope_reason="off_topic")})
+    assert c.handle("study laptop 1000").action == "recommend"
+    c.record_result("no_match", None)
+    turn = c.handle(message)
+    assert turn.action == "recommend" and turn.above_budget
+    assert turn.requirements.budget_amount == 1000
+
+
+def test_a_new_budget_after_nothing_fits_is_a_normal_search():
+    c, _ = chat({"study laptop 1000": STUDY_1000,
+                 "show me what you have up to 4000": req(budget_amount=4000, budget_currency="AED")})
+    c.handle("study laptop 1000")
+    c.record_result("no_match", None)
+    turn = c.handle("show me what you have up to 4000")
+    assert turn.action == "recommend" and not turn.above_budget and turn.requirements.budget_amount == 4000
+
+
+def test_asking_for_more_after_a_normal_result_is_not_above_budget():
+    c, _ = chat({"study laptop 1000": STUDY_1000})
+    c.handle("study laptop 1000")
+    c.record_result("ok", TOP)
+    turn = c.handle("what do you have")
+    assert not turn.above_budget
+
+
+# --- Vague "for my work" (decision 2026-12-22) ------------------------------------------------
+
+from hw_assistant.conversation import OFFICE_ASSUMED  # noqa: E402
+
+OFFICE_4000 = req(use_cases=["office"], budget_amount=4000, budget_currency="AED", form_factor="laptop")
+
+
+@pytest.mark.parametrize("message", ["I want a laptop for my work with in 4000 AED",
+                                     "عايز لابتوب للشغل في حدود 4000", "أريد لابتوب للعمل بـ 4000 درهم"])
+def test_vague_work_recommends_and_says_office_was_assumed(message):
+    c, _ = chat({message: OFFICE_4000})
+    turn = c.handle(message)
+    assert turn.action == "recommend" and OFFICE_ASSUMED[turn.language] in turn.text
+
+
+@pytest.mark.parametrize("message", ["I'm an accountant, laptop for work, 4000 AED",
+                                     "أنا أعمل محاسب و أريد لاب توب مناسب للعمل في حدود 4000 درهم",
+                                     "laptop for work, mostly Excel and Zoom, 4000 AED"])
+def test_named_office_work_has_no_assumption_note(message):
+    c, _ = chat({message: OFFICE_4000})
+    turn = c.handle(message)
+    assert turn.action == "recommend" and OFFICE_ASSUMED[turn.language] not in turn.text
+
+
+def test_office_counts_as_a_work_word_but_named_software_does_not():
+    c, _ = chat({"office laptop 4000": OFFICE_4000})
+    assert OFFICE_ASSUMED["en"] in c.handle("office laptop 4000").text   # it is a work word too
+    c, _ = chat({"laptop for Word documents 4000": OFFICE_4000})
+    assert OFFICE_ASSUMED["en"] not in c.handle("laptop for Word documents 4000").text
+
+
+def test_the_note_is_shown_once_and_not_after_a_correction():
+    c, _ = chat({"laptop for work, 4000": OFFICE_4000,
+                 "make it 5000": req(budget_amount=5000, budget_currency="AED"),
+                 "I do video editing": req(use_cases=["video_editing"])})
+    assert OFFICE_ASSUMED["en"] in c.handle("laptop for work, 4000").text
+    assert OFFICE_ASSUMED["en"] not in c.handle("make it 5000").text
+    turn = c.handle("I do video editing")
+    assert "video_editing" in turn.requirements.use_cases and OFFICE_ASSUMED["en"] not in turn.text
+
+
+def test_v6_prompt_is_v5_plus_job_titles():
+    from hw_assistant.extraction import DEFAULT_PROMPT_VERSION, PROMPTS
+    assert DEFAULT_PROMPT_VERSION == "v6-jobs"
+    assert PROMPTS["v6-jobs"].startswith(PROMPTS["v5-compact"].split("- Job titles")[0][:200])
+    assert "مهندس معماري" in PROMPTS["v6-jobs"] and "-> cad" in PROMPTS["v6-jobs"]
+    assert "- Job titles" not in PROMPTS["v5-compact"]

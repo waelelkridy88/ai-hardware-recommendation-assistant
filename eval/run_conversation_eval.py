@@ -38,7 +38,7 @@ from pathlib import Path
 import yaml
 
 from hw_assistant.catalog import connect, get_product
-from hw_assistant.conversation import MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation
+from hw_assistant.conversation import OFFICE_ASSUMED, MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation
 from hw_assistant.explanation import catalog_makes, explain
 from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, PROMPTS, extract
 from hw_assistant.matching import build_criteria
@@ -75,6 +75,7 @@ def check_expectations(expect: dict, turn, criteria, status) -> list[str]:
         "form_factor": turn.requirements.form_factor,
         "ranking_status": status,
         "restarted": turn.restarted,
+        "office_assumed": OFFICE_ASSUMED[turn.language] in turn.text,
     }
     problems = []
     for key, wanted in expect.items():
@@ -82,7 +83,9 @@ def check_expectations(expect: dict, turn, criteria, status) -> list[str]:
             continue
         got = actual[key]
         if key == "use_cases":
-            ok = got == sorted(wanted)
+            # A list of lists means any of these sets is accepted (see #15).
+            options = wanted if wanted and isinstance(wanted[0], list) else [wanted]
+            ok = got in [sorted(option) for option in options]
         elif key == "asked":
             ok = got == wanted
         elif key == "budget_aed":
@@ -99,7 +102,8 @@ def check_recommendation(conn, result) -> list[str]:
     problems = []
     budget = result.criteria.max_price_aed
     over = [r for r in result.items if r.over_budget_by_aed is not None]
-    if len(over) > 1:
+    asked_above = result.status == "above_budget"   # the customer asked to see more (decision #12)
+    if len(over) > 1 and not asked_above:
         problems.append("more than one over-budget product")
     for r in result.items:
         p = r.product
@@ -108,7 +112,7 @@ def check_recommendation(conn, result) -> list[str]:
         if not p.in_stock:
             problems.append(f"{p.code}: out of stock")
         if budget is not None:
-            if p.price > budget * OVER_BUDGET_LIMIT:
+            if p.price > budget * OVER_BUDGET_LIMIT and not asked_above:
                 problems.append(f"{p.code}: more than 15% over budget")
             if (p.price > budget) != (r.over_budget_by_aed is not None):
                 problems.append(f"{p.code}: over-budget label wrong")
@@ -130,10 +134,14 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
         first_words = extraction_seconds        # the reply, or the product cards (below)
         if turn.action == "recommend":
             start = time.perf_counter()
-            result = recommend(conn, turn.requirements)
+            result = recommend(conn, turn.requirements, above_budget=turn.above_budget)
             first_words += time.perf_counter() - start
             status = result.status
             explained = explain(result, turn.requirements.use_cases, turn.language, makes)
+            top = explained.items[0] if explained.items else None
+            chat.record_result(status, None if top is None else {
+                "name": top.recommendation.product.name, "fit": top.recommendation.fit_score,
+                "why": top.why, "language": turn.language})
             texts += [x.why for x in explained.items]
             problems += check_recommendation(conn, result)
 

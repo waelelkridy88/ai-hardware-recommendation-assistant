@@ -11,7 +11,7 @@ from hw_assistant.ranking import Status
 from hw_assistant.schema import UseCase
 
 DATASET = Path(__file__).resolve().parents[1] / "eval" / "conversations.yaml"
-KEYS = {"action", "asked", "use_cases", "budget_aed", "form_factor", "ranking_status", "restarted", "language"}
+KEYS = {"action", "asked", "use_cases", "budget_aed", "form_factor", "ranking_status", "restarted", "language", "office_assumed"}
 
 
 def as_list(value):
@@ -30,7 +30,9 @@ def test_dataset_is_well_formed():
             assert set(expect) <= KEYS, f"#{c['id']}: unknown key {set(expect) - KEYS}"
             assert all(a in get_args(Action) for a in as_list(expect.get("action", [])))
             assert all(i in ASK_ORDER for i in expect.get("asked", []))
-            assert all(u in get_args(UseCase) for u in expect.get("use_cases", []))
+            uses = expect.get("use_cases", [])
+            uses = [u for option in uses for u in option] if uses and isinstance(uses[0], list) else uses
+            assert all(u in get_args(UseCase) for u in uses)
             assert all(s in get_args(Status) for s in as_list(expect.get("ranking_status", [])))
             assert expect.get("form_factor", "any") in ("laptop", "desktop", "any")
             assert expect.get("language", "en") in ("ar", "en")

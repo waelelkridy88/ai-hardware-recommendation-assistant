@@ -63,6 +63,14 @@ _CONVERTED = {
     "en": "Your budget of {amount} {currency} is about {aed} AED.",
     "ar": "ميزانيتك {amount} {currency} تعادل تقريباً {aed} درهم.",
 }
+_STARTS_AT = {
+    "en": "Suitable {devices} start at {price} AED. Tell me if you'd like to see them.",
+    "ar": "تبدأ أسعار {devices} المناسبة من {price} درهم. أخبرني إن كنت تريد رؤيتها.",
+}
+_ABOVE = {
+    "en": "As you asked, these are the most affordable suitable options above your budget of {budget} AED.",
+    "ar": "كما طلبت، هذه أنسب الخيارات الأقل سعراً فوق ميزانيتك البالغة {budget} درهم.",
+}
 _UNCONVERTED = {
     "en": "I can't convert {currency} yet, so I haven't set a price limit. Please give your budget in AED.",
     "ar": "لا أستطيع تحويل {currency} حالياً، لذلك لم أضع حداً للسعر. يرجى ذكر ميزانيتك بالدرهم.",
@@ -103,6 +111,11 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
         notes.append(_UNCONVERTED[language].format(currency=criteria.budget_unconverted_currency))
     if result.status == "no_match":
         notes.append(_NO_MATCH[language])
+        if result.lowest_suitable_price is not None:
+            devices = _DEVICES[criteria.product_type or "any"][language]
+            notes.append(_STARTS_AT[language].format(devices=devices, price=_amount(result.lowest_suitable_price)))
+    elif result.status == "above_budget" and criteria.max_price_aed is not None:
+        notes.append(_ABOVE[language].format(budget=_amount(criteria.max_price_aed)))
     elif result.status == "over_budget_only":
         notes.append(_OVER_BUDGET_ONLY[language])
     elif result.status == "brand_not_available":
@@ -200,7 +213,8 @@ class Pipeline:
 
         if turn.action == "recommend":
             start = time.perf_counter()
-            result = self.recommender(turn.requirements)
+            result = (self.recommender(turn.requirements, above_budget=True) if turn.above_budget
+                      else self.recommender(turn.requirements))
             use_cases = turn.requirements.use_cases
             templates = self.explainer(result, use_cases, language, 0)
             llm_count = min(self.llm_items, len(result.items))
@@ -212,6 +226,12 @@ class Pipeline:
                 card["why_source"] = None if pending else explained.source
                 items.append(card)
             timings["search_s"] = round(time.perf_counter() - start, 1)
+            top = None
+            if result.items:
+                best = templates.items[0]
+                top = {"name": best.recommendation.product.name, "fit": best.recommendation.fit_score,
+                       "why": items[0]["why"], "language": language}
+            conversation.record_result(result.status, top)
             yield {"type": "products", "language": language, "status": result.status,
                    "summary": search_summary(turn.requirements, result, language),
                    "notes": result_notes(result, turn.requirements.brand_preferences, language),
@@ -223,6 +243,8 @@ class Pipeline:
                 for item in explained.items[:llm_count]:
                     yield {"type": "explanation", "code": item.recommendation.product.code,
                            "why": item.why, "source": item.source}
+                if top is not None and explained.items:
+                    top["why"] = explained.items[0].why    # the checked text the customer saw
                 timings["explanation_s"] = round(time.perf_counter() - start, 1)
                 trace.update(explanation_error=explained.error,
                              rejected={i.recommendation.product.code: i.rejected_because
@@ -243,9 +265,9 @@ def default_pipeline() -> Pipeline:
     from hw_assistant.explanation import DEFAULT_EXPLAIN_VERSION
     from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, warm_up
 
-    def recommender(req: Requirements) -> RecommendationResult:
+    def recommender(req: Requirements, above_budget: bool = False) -> RecommendationResult:
         with connect() as conn:
-            return recommend(conn, req)
+            return recommend(conn, req, above_budget=above_budget)
 
     makes: set[str] = set()
 

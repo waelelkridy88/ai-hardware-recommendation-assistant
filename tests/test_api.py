@@ -290,3 +290,45 @@ def test_product_images_are_placeholders_and_names_are_checked(name, status):
     assert response.status_code == status
     if status == 200:
         assert response.headers["content-type"].startswith("image/svg+xml")
+
+
+# --- Follow-ups (user test, 2026-12-22) --------------------------------------------------------
+
+def test_no_match_note_says_where_suitable_products_start():
+    result = replace(RESULT, status="no_match", items=[], lowest_suitable_price=Decimal("1599.00"))
+    assert "Suitable laptops start at 1,599 AED." in " ".join(result_notes(result, [], "en"))
+
+
+def test_above_budget_turn_searches_above_and_says_so():
+    calls = []
+
+    class Above(Fakes):
+        def recommender(self, requirements, above_budget=False):
+            calls.append(above_budget)
+            budget = Decimal(1000)
+            criteria = replace(RESULT.criteria, max_price_aed=budget)
+            if not above_budget:
+                return replace(RESULT, status="no_match", items=[], criteria=criteria,
+                               lowest_suitable_price=Decimal("1599.00"))
+            return replace(RESULT, status="above_budget", criteria=criteria)
+
+    study = req(use_cases=["study"], budget_amount=1000, budget_currency="AED", form_factor="laptop")
+    c = client(Above({"study laptop 1000": study, "show me what you have": req()}))
+    sid = new(c)
+    first = send(c, sid, "study laptop 1000")
+    assert next(e for e in first if e["type"] == "products")["status"] == "no_match"
+    second = send(c, sid, "show me what you have")
+    products = next(e for e in second if e["type"] == "products")
+    assert products["status"] == "above_budget" and calls == [False, True]
+    assert any("above your budget of 1,000 AED" in n for n in products["notes"])
+
+
+def test_which_one_after_a_recommendation_names_the_best_match():
+    c = client(Fakes({"gaming laptop 5000": GAMING_5000}))
+    sid = new(c)
+    send(c, sid, "gaming laptop 5000")
+    out = send(c, sid, "Which one do you recommend?")
+    reply = next(e for e in out if e["type"] == "reply")
+    assert reply["action"] == "answer" and RESULT.items[0].product.name in reply["text"]
+    assert GOOD_WHY in reply["text"]           # the checked explanation the customer already saw
+    assert not any(e["type"] == "products" for e in out)

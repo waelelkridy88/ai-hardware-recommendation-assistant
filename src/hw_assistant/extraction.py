@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from hw_assistant.rules import derive_requirements
 from hw_assistant.schema import LLMExtraction, Requirements
 
-DEFAULT_PROMPT_VERSION = "v5-compact"
+DEFAULT_PROMPT_VERSION = "v6-jobs"
 DEFAULT_MODEL = "qwen3:4b-instruct-2507-q4_K_M"  # selected in Phase 1, see ADR-0001
 # How long Ollama keeps the model in memory after the last request. Its default is 5 minutes;
 # loading the model again took 66-76 s on the development machine (Phase 6 live tests), so
@@ -150,12 +150,28 @@ PROMPTS["v4-hybrid"] = SYSTEM_PROMPT_V4
 # compact form needs about 65 (Phase 6, step C, experiments/latency_breakdown.py).
 PROMPTS["v5-compact"] = SYSTEM_PROMPT_V4 + "\n\nWrite the JSON compactly on a single line, with no spaces or line breaks."
 
+# v6: v5 plus job titles (2026-12-22). "For my work" was always read as office, so a developer
+# or an architect got office laptops. A named job now maps to its activity; a vague "work"
+# stays office, and code tells the customer it assumed office work (conversation.py).
+_JOBS = """
+- Job titles: map the customer's job to its activity.
+  accountant, HR, sales, manager, teacher, lawyer, secretary, admin, محاسب، مدرس، معلم، محامي، سكرتير، إداري، موظف -> office.
+  software engineer, developer, programmer, data scientist, مبرمج، مطور، مهندس برمجيات -> programming.
+  graphic designer, illustrator, UI designer, مصمم، مصمم جرافيك -> graphic_design.
+  video editor, YouTuber, content creator, مونتير، صانع محتوى -> video_editing.
+  architect, civil or mechanical engineer, interior designer, مهندس معماري، مهندس مدني، مهندس ميكانيكا -> cad.
+  "engineer" or "مهندس" with no field -> office."""
+_V5_USES_END = "- Browsing the internet or watching lectures online is part of study or office, not video_editing."
+assert PROMPTS["v5-compact"].count(_V5_USES_END) == 1
+PROMPTS["v6-jobs"] = PROMPTS["v5-compact"].replace(_V5_USES_END, _V5_USES_END + _JOBS)
+
 # The JSON schema the model must fill, per prompt version.
 _LLM_SCHEMAS: dict[str, type[BaseModel]] = {
     "v2-baseline": Requirements,
     "v3-glossary": Requirements,
     "v4-hybrid": LLMExtraction,
     "v5-compact": LLMExtraction,
+    "v6-jobs": LLMExtraction,
 }
 
 

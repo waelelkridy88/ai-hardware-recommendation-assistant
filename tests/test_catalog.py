@@ -85,3 +85,31 @@ def test_customer_text_cannot_inject_sql(conn):
     """A malicious value is treated as data: no match, and the table is still there."""
     assert get_product(conn, "x'; DROP TABLE products; --") is None
     assert conn.execute("SELECT count(*) FROM products").fetchone()[0] == 100
+
+
+# --- Follow-ups after "nothing fits" (user test, 2026-12-22) ---------------------------------------
+
+def _study_laptop(budget):
+    from hw_assistant.conversation import empty_requirements
+    return empty_requirements("ar").model_copy(update={
+        "use_cases": ["study"], "budget_amount": budget, "budget_currency": "AED", "form_factor": "laptop"})
+
+
+def test_no_match_tells_where_suitable_products_start(conn):
+    from hw_assistant.ranking import recommend
+    result = recommend(conn, _study_laptop(1000))
+    assert result.status == "no_match" and result.items == []
+    cheapest = find_products(conn, product_type="laptop", limit=1)[0].price
+    assert result.lowest_suitable_price is not None and result.lowest_suitable_price >= cheapest > 1000
+
+
+def test_above_budget_shows_the_most_affordable_suitable_products(conn):
+    from hw_assistant.ranking import recommend
+    plain = recommend(conn, _study_laptop(1000))
+    result = recommend(conn, _study_laptop(1000), above_budget=True)
+    assert result.status == "above_budget" and len(result.items) == 3
+    prices = [r.product.price for r in result.items]
+    assert min(prices) == plain.lowest_suitable_price
+    assert all(r.over_budget_by_aed == r.product.price - 1000 for r in result.items)
+    assert len({(r.product.make, r.product.model) for r in result.items}) == 3
+    assert all(r.product.in_stock and r.product.type == "laptop" for r in result.items)
