@@ -137,3 +137,12 @@ def test_above_budget_also_respects_the_size(conn):
     result = recommend(conn, _study_laptop(1000), above_budget=True, screen_size="medium")
     assert result.status == "above_budget" and not result.size_relaxed
     assert all(Decimal("14.6") <= r.product.screen_inches <= Decimal("15.9") for r in result.items)
+
+
+def test_in_budget_products_beat_an_over_budget_one_of_the_right_size(conn):
+    """Safety #13: a 16-inch laptop 11% over the budget hid three laptops within it."""
+    from hw_assistant.ranking import recommend
+    req = _study_laptop(4500).model_copy(update={"use_cases": ["office", "gaming", "programming"]})
+    result = recommend(conn, req, screen_size="large")
+    assert result.status == "ok" and result.size_relaxed
+    assert all(r.product.price <= 4500 for r in result.items)

@@ -141,10 +141,13 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
     if screen_size not in SIZE_BANDS:
         return _search(conn, req, size=None, **options)
     sized = _search(conn, req, size=screen_size, **options)
-    if sized.items:
+    if sized.items and sized.status != "over_budget_only":
         return replace(sized, screen_size=screen_size)
+    # The budget is a harder limit than the size: when only an over-budget product has the
+    # requested size, products of other sizes within the budget come first. Otherwise the
+    # customer would be told that nothing fits the budget, which is not true (safety #13).
     plain = _search(conn, req, size=None, **options)
-    if plain.items:
+    if plain.items and (plain.status == "ok" or not sized.items):
         return replace(plain, screen_size=screen_size, size_relaxed=True)
     return replace(sized, screen_size=screen_size)
 

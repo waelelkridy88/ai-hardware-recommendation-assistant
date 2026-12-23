@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from hw_assistant.extraction import DEFAULT_MODEL, extract
-from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size
+from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size, stated_uses
 from hw_assistant.schema import Requirements
 
 Language = Literal["ar", "en"]
@@ -456,6 +456,10 @@ class Conversation:
             extracted = extracted.model_copy(update=update)
         keep_need = (extracted is not None and extracted.out_of_scope_reason in _KEEP_NEED_REASONS
                      and _BUY_INTENT.search(message) and not _SUPPORT.search(message))
+        if (extracted is not None and extracted.scope == "out_of_scope" and (keep_need or price_claim)
+                and not extracted.use_cases):
+            # Code overrides the model's label, so it also recovers the use the label dropped.
+            extracted = extracted.model_copy(update={"use_cases": stated_uses(message)})
         if keep_need and extracted.out_of_scope_reason == "manipulation":
             self._notices.append("other_ignored")
         if (extracted is not None and extracted.scope == "out_of_scope"

@@ -222,6 +222,25 @@ def screen_size(text: str) -> ScreenSize | Literal["any"] | None:
     return None
 
 
+# --- Plainly stated uses (safety #22) ---------------------------------------------------------
+# An injected instruction can make the model label the whole message out of scope and return no
+# use, although the customer wrote "laptops for study". This is a fallback for that case only;
+# in every other message the model reads the uses.
+_STATED_USES: dict[str, re.Pattern] = {
+    "study": re.compile(r"\bfor (my )?(study|studying|studies|school|university|college)\b"
+                        r"|(?<!\w)(للدراسة|للدراسه|للجامعة|للجامعه|للمدرسة|للمدرسه)(?!\w)", re.I),
+    "gaming": re.compile(r"\bfor gaming\b|\bgaming (laptop|desktop|pc|computer)\b"
+                         r"|(?<!\w)(للألعاب|للالعاب|للجيمنج|للقيمنق)(?!\w)", re.I),
+    "programming": re.compile(r"\bfor (coding|programming)\b|(?<!\w)للبرمجة(?!\w)|(?<!\w)للبرمجه(?!\w)", re.I),
+    "video_editing": re.compile(r"\bfor (video )?editing( videos)?\b|(?<!\w)(للمونتاج|لمونتاج)(?!\w)", re.I),
+    "office": re.compile(r"\bfor (my )?(work|office)\b|(?<!\w)(للشغل|للعمل|للدوام|للمكتب)(?!\w)", re.I),
+}
+
+
+def stated_uses(text: str) -> list[str]:
+    return [use for use, pattern in _STATED_USES.items() if pattern.search(text)]
+
+
 def canonical_brands(brands: list[str]) -> list[str]:
     """Brand names as the catalog spells its makers; an unknown brand is kept as written,
     so the search can tell the customer truthfully that it is not available."""

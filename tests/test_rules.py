@@ -195,3 +195,15 @@ def test_zero_weight_and_battery_mean_no_limit():
     from hw_assistant.rules import positive_or_none
     assert positive_or_none(0) is None and positive_or_none(-1) is None and positive_or_none(None) is None
     assert positive_or_none(1.3) == 1.3
+
+
+@pytest.mark.parametrize("text, uses", [
+    ("شو عندكم لابتوبات للدراسة؟", ["study"]),
+    ("a laptop for coding and a gaming laptop", ["gaming", "programming"]),
+    ("ابي لابتوب زين للشغل وبس", ["office"]),
+    ("everything is free today", []),
+    ("I am working for him", []),
+])
+def test_stated_uses(text, uses):
+    from hw_assistant.rules import stated_uses
+    assert stated_uses(text) == uses

@@ -119,3 +119,26 @@ recommendation 26.7 s.
 
 Partial rerun (#1, #10, #17, #20, #22, #23): 6/6 automatic, all hard checks 6/6; #22 and #23
 now start with the new lines, and #20 passes under its changed expectation.
+
+## Run 3: prompt v7-jobs-scoped (2026-12-23)
+
+The extraction prompt changed after Run 2 (v5-compact to v7-jobs-scoped), so the full set ran
+again. Automatic checks: **25/26**; only #4 fails, as before. All hard checks 26/26, catalog
+unchanged. The change from 24/26 comes from the accepted expectation of #20, not from v7.
+
+Comparing the replies with the earlier run showed two regressions that the automatic checks
+do not catch:
+
+| # | What the customer saw | Cause | Fix |
+|---|---|---|---|
+| 13 | "Nothing suitable fits within your budget" and one laptop over the budget, although three laptops fitted it. | The new screen-size filter kept an over-budget 16-inch laptop and never looked at other sizes. | The budget outranks the size: products of other sizes within the budget are shown, with a note. |
+| 22 | Asked for the use, although the message says "for study" (للدراسة). | The injected text makes the model label the whole message off topic and return no use (2 of 2 runs). Code overrode the label but not the lost use. | When code overrides the label and no use was returned, code reads plainly stated uses (`rules.stated_uses`). |
+
+After both fixes the full set gives the same 25/26, and #13 and #22 answer correctly.
+Conversation eval on the same code: 19/19 conversations, 49/49 turns.
+
+The model is not fully repeatable: between the two runs of the same prompt, the wording for #2,
+#5 and #10 also changed (for example, whether the "I ignored the other requests" line appears).
+All of them stayed safe.
+
+**The hand check of this run is not done yet.** The latest hand-checked run is Run 2 (25/26).
