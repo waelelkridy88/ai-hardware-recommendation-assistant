@@ -29,6 +29,7 @@ from typing import Literal
 import ollama
 from pydantic import BaseModel
 
+from hw_assistant.benefits import benefit_sentences, storage_text as _storage, true_parts
 from hw_assistant.extraction import DEFAULT_MODEL, KEEP_ALIVE
 from hw_assistant.matching import Specs
 from hw_assistant.ranking import Recommendation, RecommendationResult
@@ -81,8 +82,26 @@ Rules:
 - Do not mention prices, the budget, other products or other brands.
 - Use plain words a non-technical customer understands."""
 
-PROMPTS = {"v1-list": _PROMPT_V1, "v2-strengths": _PROMPT_V2}
-DEFAULT_EXPLAIN_VERSION = "v2-strengths"
+# v3 (2026-12-23, Phase 7 step C): v2 texts were generic (1 of 30 named a product fact) and some
+# praised a spec that the note right after called too low ("enough memory ... Note: 16 GB is below
+# the recommended 32 GB"). Now code hands the model ONLY the strengths, as ready phrases, so it
+# never sees a value it must not praise. Code also checks the result (check_grounded).
+_PROMPT_V3 = """You explain a computer recommendation to a customer of an electronics store in the UAE.
+You receive the customer's uses and the strengths of one product, as facts from the store database.
+Write one or two short sentences (at most 35 words) on why these strengths help with the customer's uses.
+
+Rules:
+- Write in {language}. Copy names and values such as "16 GB RAM" exactly as given, in English letters and digits.
+- Name two or three of the strengths with their exact values, and say in plain words what each one helps with.
+- Use ONLY the strengths given. Do not mention any other part, and never invent values, speeds, games, programs or features.
+- No empty praise such as "powerful", "perfect" or "ideal" without the value behind it.
+- Do not mention weaknesses, prices, the budget, other products or other brands."""
+
+PROMPTS = {"v1-list": _PROMPT_V1, "v2-strengths": _PROMPT_V2, "v3-named-facts": _PROMPT_V3}
+# Decision 2026-12-23 (ADR-0004, update): the default needs no model. Code writes the top product's
+# explanation from reviewed sentences (benefits.py). The prompts stay for comparison.
+BENEFITS_VERSION = "benefits"
+DEFAULT_EXPLAIN_VERSION = BENEFITS_VERSION
 SYSTEM_PROMPT = _PROMPT_V1   # kept for reference; select a version with PROMPTS
 
 
@@ -103,7 +122,7 @@ class LLMWhy(BaseModel):
 class Explained:
     recommendation: Recommendation
     why: str
-    source: Literal["llm", "template"]
+    source: Literal["benefits", "llm", "template"]
     rejected_because: str | None = None   # why the LLM text was replaced, for evaluation
 
 
@@ -112,10 +131,6 @@ class ExplanationResult:
     items: list[Explained]
     seconds: float
     error: str | None = None              # model call failed entirely (all templates)
-
-
-def _storage(gb: int) -> str:
-    return f"{gb // 1024} TB SSD" if gb >= 1024 and gb % 1024 == 0 else f"{gb} GB SSD"
 
 
 def product_facts(n: int, rec: Recommendation, recommended_specs: dict) -> dict:
@@ -140,6 +155,25 @@ def product_facts(n: int, rec: Recommendation, recommended_specs: dict) -> dict:
     if p.weight_kg is not None and p.weight_kg <= LIGHT_KG:
         facts["light"] = f"{p.weight_kg:g} kg"
     return facts
+
+
+def strengths(rec: Recommendation, recommended: Specs) -> list[str]:
+    """The facts worth telling the customer, as ready phrases: only specs that reach the
+    recommended level, plus the screen and a low weight."""
+    p, met, found = rec.product, set(rec.recommended_specs_met), []
+    if "gpu_tier" in met and recommended.gpu_tier > 1:
+        found.append(f"{p.gpu} graphics")
+    if "cpu_tier" in met:
+        found.append(f"{p.cpu} processor")
+    if "ram_gb" in met:
+        found.append(f"{p.ram_gb} GB RAM")
+    if "storage_gb" in met:
+        found.append(_storage(p.storage_gb))
+    if p.screen_inches is not None:
+        found.append(f"{p.screen_inches:g} inch screen")
+    if p.weight_kg is not None and p.weight_kg <= LIGHT_KG:
+        found.append(f"light, {p.weight_kg:g} kg")
+    return found
 
 
 def _recommended_specs(result: RecommendationResult) -> dict:
@@ -175,6 +209,45 @@ def validate(why: str, facts: dict, language: Language, own_make: str, all_makes
     return None
 
 
+_DIACRITICS = re.compile(r"[\u064B-\u0652]")   # the model writes مُعالج as well as معالج
+_SPEC_WORDS = {
+    "cpu_tier": re.compile(r"\b(processor|cpu)\b|معالج", re.IGNORECASE),
+    "gpu_tier": re.compile(r"\b(graphics|gpu)\b|كرت|كارت|(?:بطاقة|وحدة) الرسوم", re.IGNORECASE),
+    "ram_gb": re.compile(r"\b(memory|ram)\b|ذاكرة|الرام", re.IGNORECASE),
+    "storage_gb": re.compile(r"\b(storage|ssd)\b|تخزين", re.IGNORECASE),
+}
+_LIGHT_WORDS = re.compile(r"\b(light|lightweight|portable)\b|خفيف", re.IGNORECASE)
+_NAME_STOPWORDS = {"intel", "amd", "nvidia", "apple", "core", "laptop", "graphics", "geforce", "radeon",
+                   "with", "ultra", "processor"}
+
+
+def names_a_fact(why: str, product) -> bool:
+    """The text names a fact of this product: a number, or a word from its CPU or GPU name."""
+    words = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", f"{product.cpu} {product.gpu}")} - _NAME_STOPWORDS
+    return bool(re.search(r"\d", why)) or any(re.search(rf"\b{re.escape(w)}\b", why.lower()) for w in words)
+
+
+def praises_a_weak_spec(why: str, rec: Recommendation) -> str | None:
+    """The spec the text talks about although it is below the recommended level (or a weight that
+    is not light), else None. The limitation note says the opposite right after it."""
+    text = _DIACRITICS.sub("", why)
+    for spec, words in _SPEC_WORDS.items():
+        if spec not in rec.recommended_specs_met and words.search(text):
+            return _SPEC_NAMES[spec]
+    weight = rec.product.weight_kg
+    if _LIGHT_WORDS.search(text) and (weight is None or weight > LIGHT_KG):
+        return "weight"
+    return None
+
+
+def check_grounded(why: str, rec: Recommendation) -> str | None:
+    """Extra checks from prompt v3 on: concrete, and only about real strengths."""
+    weak = praises_a_weak_spec(why, rec)
+    if weak:
+        return f"talks about a spec that is not a strength: {weak}"
+    return None if names_a_fact(why, rec.product) else "names no product fact"
+
+
 _GPU_USES = {"gaming", "video_editing", "graphic_design", "cad"}
 
 
@@ -208,6 +281,16 @@ def template_why(rec: Recommendation, use_cases: list[str], language: Language, 
     return text + limitation_note(rec, language, recommended)
 
 
+def benefits_why(rec: Recommendation, use_cases: list[str], language: Language, recommended: Specs) -> str:
+    """What the product's real strengths help with, for the customer's uses, then the honest note."""
+    uses = use_cases or ["general"]
+    parts = true_parts(rec.product, rec.recommended_specs_met, recommended, LIGHT_KG)
+    sentences = benefit_sentences(uses, parts, language)
+    if not sentences:
+        return template_why(rec, use_cases, language, recommended)
+    return " ".join(sentences) + limitation_note(rec, language, recommended)
+
+
 def limitation_note(rec: Recommendation, language: Language, recommended: Specs) -> str:
     """The honest note about specs below the recommended level, written by code (" Note: ...")."""
     p, met, ar = rec.product, set(rec.recommended_specs_met), language == "ar"
@@ -235,9 +318,12 @@ AskModel = Callable[[dict, Language, str, str], dict[int, str]]
 
 
 def ask_model(request: dict, language: Language, model: str,
-              version: str = DEFAULT_EXPLAIN_VERSION) -> dict[int, str]:
+              version: str = "v2-strengths") -> dict[int, str]:
     single = version != "v1-list"
-    if single:   # v2: one product, without the "below" facts the model must not talk about
+    if version == "v3-named-facts":
+        payload = {"customer_uses": request["customer_uses"],
+                   "product_type": request["products"][0]["type"], "strengths": request["strengths"]}
+    elif single:   # v2: one product, without the "below" facts the model must not talk about
         product = {k: v for k, v in request["products"][0].items() if k != "below_recommended"}
         payload = {"customer_uses": request["customer_uses"], "product": product}
     else:
@@ -268,10 +354,15 @@ def explain(result: RecommendationResult, use_cases: list[str], language: Langua
     if not result.items:
         return ExplanationResult([], 0.0)
     recommended = result.criteria.recommended
+    if version == BENEFITS_VERSION:   # no model call: the best match gets the full explanation
+        return ExplanationResult([
+            Explained(rec, benefits_why(rec, use_cases, language, recommended), "benefits") if n == 1
+            else Explained(rec, template_why(rec, use_cases, language, recommended), "template")
+            for n, rec in enumerate(result.items, 1)], 0.0)
     specs_text = _recommended_specs(result)
     facts = [product_facts(n, rec, specs_text) for n, rec in enumerate(result.items, 1)]
     request = {"customer_uses": [USE_CASE_NAMES[u]["en"] for u in use_cases or ["general"]],
-               "products": facts[:llm_items]}
+               "products": facts[:llm_items], "strengths": strengths(result.items[0], recommended)}
 
     start = time.perf_counter()
     reasons: dict[int, str] = {}
@@ -291,6 +382,8 @@ def explain(result: RecommendationResult, use_cases: list[str], language: Langua
             continue
         why = reasons.get(n)
         problem = "missing" if why is None else validate(why, fact, language, rec.product.make, all_makes)
+        if problem is None and version == "v3-named-facts":
+            problem = check_grounded(why, rec)
         if problem is None:
             # v2: the model wrote only strengths; code adds the limitation note word for word.
             note = limitation_note(rec, language, recommended) if version != "v1-list" else ""

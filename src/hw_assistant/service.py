@@ -6,10 +6,11 @@ This module only decides WHAT the customer sees and WHEN, as staged events (ADR-
     status       at once       "reading your message" (a progress indicator, not an answer)
     reply        ~19 s         the question, the out-of-scope reply, or the assumptions
     products     right after   product cards from the database, with notes about the result
-    explanation  ~11 s later   the checked "why" for the top product
+    explanation  ~11 s later   the checked "why" for the top product, only if the model writes it
     done         last          timings, for measurement
 
-The explanation is sent whole, after the validator has checked it. It is never streamed word
+By default code writes every "why" (benefits.py), so it is already on the product cards and there
+is no explanation event. When a model version is used, the explanation is sent whole, after the validator has checked it. It is never streamed word
 by word, because then the customer could read an unchecked claim before it is replaced.
 
 Every product field in an event comes from the catalog record (Product), never from the model.
@@ -277,7 +278,7 @@ def default_pipeline() -> Pipeline:
     """The real pipeline: local LLM, PostgreSQL catalog. One database connection per call,
     because the API runs each request in a worker thread and a connection is not thread-safe."""
     from hw_assistant.catalog import connect
-    from hw_assistant.explanation import DEFAULT_EXPLAIN_VERSION
+    from hw_assistant.explanation import BENEFITS_VERSION, DEFAULT_EXPLAIN_VERSION
     from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, warm_up
 
     def recommender(req: Requirements, above_budget: bool = False,
@@ -294,6 +295,7 @@ def default_pipeline() -> Pipeline:
         return explain(result, use_cases, language, makes, llm_items=llm_items)
 
     return Pipeline(extractor=llm_extractor, recommender=recommender, explainer=explainer, warm_up=warm_up,
+                    llm_items=0 if DEFAULT_EXPLAIN_VERSION == BENEFITS_VERSION else 1,
                     versions={"model": DEFAULT_MODEL, "extraction_prompt": DEFAULT_PROMPT_VERSION,
                               "explanation_prompt": DEFAULT_EXPLAIN_VERSION})
 
@@ -420,8 +422,11 @@ def turn_record(sid: str, turn: int, message: str, last_question: str | None, se
             "products": [{"code": p["code"], "price_aed": p["price_aed"], "fit_score": p["fit_score"],
                           "over_budget_by_aed": p["over_budget_by_aed"]} for p in products["items"]],
         },
-        "explanations": [{"code": e["code"], "why": e["why"], "source": e["source"],
-                          "rejected_because": rejected.get(e["code"])} for e in by_type.get("explanation", [])],
+        # Benefit texts arrive on the card itself, model texts in their own event.
+        "explanations": [{"code": p["code"], "why": p["why"], "source": p["why_source"], "rejected_because": None}
+                         for p in (products or {}).get("items", []) if p.get("why_source") == "benefits"]
+                        + [{"code": e["code"], "why": e["why"], "source": e["source"],
+                            "rejected_because": rejected.get(e["code"])} for e in by_type.get("explanation", [])],
         "explanation_error": trace.get("explanation_error"),
         "timings": (by_type.get("done") or [{}])[0].get("timings"),
         "completed": "done" in by_type,

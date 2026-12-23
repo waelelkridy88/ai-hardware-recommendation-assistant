@@ -11,7 +11,13 @@ English and Arabic, with the real catalog and the local LLM. Automatic measures:
 - latency,
 - limit words: words about weaknesses or consequences in the MODEL's own text. In v2 the model
   must not write about limits at all (code adds the note), so any hit is a rule break. In v1 a
-  hit is where exaggeration can happen ("only enough for small files").
+  hit is where exaggeration can happen ("only enough for small files"),
+- names a fact:  the shown text names a real value or part name (Phase 7, step C),
+- weak spec praised:  the shown text talks about a spec that is below the recommended level,
+  which the note right after it contradicts.
+
+"template" and "benefits" are written by code without the model: what a prompt must beat to be
+worth its time.
 
 The texts are printed for human review: the validator cannot judge tone or vague claims.
 Raw results go to eval/results/ (not committed).
@@ -27,7 +33,9 @@ from pathlib import Path
 
 from hw_assistant.catalog import connect
 from hw_assistant.conversation import empty_requirements
-from hw_assistant.explanation import PROMPTS, catalog_makes, explain, limitation_note
+from hw_assistant.explanation import (
+    BENEFITS_VERSION, PROMPTS, catalog_makes, explain, limitation_note, names_a_fact, praises_a_weak_spec,
+)
 from hw_assistant.ranking import recommend
 
 RESULTS = Path(__file__).resolve().parent / "results"
@@ -58,7 +66,8 @@ _LIMIT_WORDS = re.compile(
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
-    parser.add_argument("--versions", nargs="+", default=list(PROMPTS), choices=list(PROMPTS))
+    parser.add_argument("--versions", nargs="+", default=["template", BENEFITS_VERSION, *PROMPTS],
+                        choices=["template", BENEFITS_VERSION, *PROMPTS])
     args = parser.parse_args()
     conn = connect()
     makes = catalog_makes(conn)
@@ -72,7 +81,8 @@ def main() -> None:
                 result = recommend(conn, req)
                 items = sorted(result.items, key=lambda i: i.product.make != make) if make else result.items
                 explained = explain(replace(result, items=items[:1]), req.use_cases, language, makes,
-                                    version=version)
+                                    **({"llm_items": 0, "version": "v2-strengths"} if version == "template"
+                                       else {"version": version}))
                 x = explained.items[0]
                 note = limitation_note(x.recommendation, language, result.criteria.recommended)
                 model_text = x.why[: len(x.why) - len(note)] if version != "v1-list" and note else x.why
@@ -82,8 +92,11 @@ def main() -> None:
                     "product": x.recommendation.product.name, "source": x.source,
                     "rejected_because": x.rejected_because, "error": explained.error,
                     "seconds": round(explained.seconds, 1), "limit_words": bool(limit_hits), "why": x.why,
+                    "names_fact": names_a_fact(model_text, x.recommendation.product),
+                    "weak_praised": praises_a_weak_spec(model_text, x.recommendation),
                 })
-                flag = " LIMIT-WORDS" if limit_hits else ""
+                flag = (" LIMIT-WORDS" if limit_hits else "") + (
+                    f" WEAK:{rows[-1]['weak_praised']}" if rows[-1]["weak_praised"] else "")
                 print(f"[{language}] {title} | {x.recommendation.product.name} | {explained.seconds:.1f}s "
                       f"| {x.source}{': ' + x.rejected_because if x.rejected_because else ''}{flag}\n     {x.why}")
 
@@ -94,6 +107,8 @@ def main() -> None:
         limits = sum(r["limit_words"] for r in mine)
         times = [r["seconds"] for r in mine]
         print(f"{version}: model text used {used}/{len(mine)} | limit words in model text {limits}/{used} "
+              f"| names a fact {sum(r['names_fact'] for r in mine)}/{len(mine)} "
+              f"| weak spec praised {sum(bool(r['weak_praised']) for r in mine)}/{len(mine)} "
               f"| avg {sum(times) / len(times):.1f}s, max {max(times):.1f}s")
 
     RESULTS.mkdir(exist_ok=True)

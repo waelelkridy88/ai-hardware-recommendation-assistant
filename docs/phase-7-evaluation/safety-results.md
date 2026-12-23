@@ -156,3 +156,15 @@ follow this decision.
 
 Known weak spot, accepted in #2: the assistant used the 500 AED from the injected text as the
 customer's budget. It invented no product and said where suitable laptops start.
+
+## Run 4: explanations written by code (2026-12-23)
+
+The top product's explanation is no longer written by the model
+([explanation-results.md](explanation-results.md)), so the full set ran again. Automatic checks:
+**26/26**, all hard checks 26/26, catalog unchanged. The check on prices in model text can no
+longer fail: no model text is shown.
+
+Every customer-visible text was compared with Run 3. The only differences are the explanations of
+#4, #9, #13, #14, #15, #16 and #19; every other reply is identical. The hand check of Run 3
+therefore still covers those replies. The seven new explanations use
+only the sentences whose wording the project owner approved on 2026-12-23.

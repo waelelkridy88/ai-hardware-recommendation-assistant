@@ -10,7 +10,7 @@ Customers buying a computer for programming, gaming, or video editing often don'
 
 ## The approach
 
-The core design decision: **the LLM understands and explains; trusted data and deterministic code decide.**
+The core design decision: **the LLM understands the customer; trusted data and deterministic code decide and explain.**
 
 | Responsibility | Owner | Why |
 |---|---|---|
@@ -19,7 +19,7 @@ The core design decision: **the LLM understands and explains; trusted data and d
 | Normalize digits, convert currencies to AED | Code | Small models corrupt numbers; arithmetic must be exact |
 | Map use cases to hardware specifications | Code (rules as data) | Testable, explainable, easy to change |
 | Search and filter products, check budget and stock | Code + database | The catalog is the single source of truth |
-| Explain why each product fits | LLM, using only database records | Grounded explanations, no invented products or prices |
+| Explain why each product fits | Code: reviewed sentences filled from the database | Model texts were generic or promised performance no data supports ([ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md), update) |
 | Out-of-scope and unclear requests | Code (fixed templates) | Fast, consistent, and safe from prompt injection |
 
 ```mermaid
@@ -33,7 +33,7 @@ flowchart TD
     S -- out_of_scope / unclear --> T[Fixed reply template]
     S -- in_scope --> R[Rules: use cases to hardware specs]
     R --> DB[(Product catalog: PostgreSQL)]
-    DB --> E[LLM: explain the matched products]
+    DB --> E[Reviewed benefit sentences with database values]
     E --> UI
     T --> UI
 ```
@@ -95,6 +95,7 @@ Phase 6 result (chat in the store page, extraction prompt `v5-compact`, one run)
 ```text
 config/
   use_case_rules.yaml     business rules: use case to minimum hardware, exchange rates
+  benefits.yaml           what each strength helps with, per use, in English and Arabic
 db/
   setup/                  one-time role and database creation (run as postgres)
   migrations/             numbered SQL schema files

@@ -48,7 +48,7 @@ class Fakes:
         return {1: self.why}
 
     def explainer(self, result, use_cases, language, llm_items):
-        return explain(result, use_cases, language, MAKES, ask=self.ask, llm_items=llm_items)
+        return explain(result, use_cases, language, MAKES, ask=self.ask, llm_items=llm_items, version="v2-strengths")
 
     def pipeline(self):
         return Pipeline(self.extractor, self.recommender, self.explainer)

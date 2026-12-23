@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-18
+- **Updated:** 2026-12-23: section 2 is replaced, code writes the top explanation (see the update at the end)
 
 ## Context
 
@@ -106,3 +107,33 @@ Conversation eval (`eval/run_conversation_eval.py`, `eval/conversations.yaml`: 1
   moving the limitation note into code removed it.
 - **Treat any `off_topic` reply to a pending question as "no preference":** covers more
   phrasings, but would turn "what's the weather?" into an answer. Rejected for a phrase list.
+
+## Update 2026-12-23: code writes the explanation
+
+**Problem.** Reading the model's explanations in Phase 7 showed generic praise (1 of 30 named a
+product fact) and texts that praise a spec which the note right after calls too low.
+
+**Options measured** on the same 12 cases (details in
+[explanation-results.md](../phase-7-evaluation/explanation-results.md)):
+
+| | Names a fact | Praises a weak spec | Average time |
+|---|---|---|---|
+| `v2-strengths` (until now) | 1/12 | 4/12 | 15.0 s |
+| `v3-named-facts` (new prompt, strengths only, checked by code) | 12/12 | 0/12 | 18.9 s |
+| `benefits` (reviewed sentences, no model) | 12/12 | 0/12 | 0.0 s |
+
+`v3` passed every automatic check, but all 12 texts promised performance ("runs modern games
+smoothly") that the catalog has no data for. A check for that would need to understand claims.
+
+**Decision (project owner).** `benefits` is the default. What a part helps with is stable
+knowledge, so it is written once, reviewed once and stored in `config/benefits.yaml`. Code picks
+at most three sentences that are true for the product (`benefits.py`) and appends the limitation
+note as before. Products 2 and 3 keep the shorter template.
+
+**Consequences.**
+- The recommendation is complete when the cards appear; there is no second wait.
+- No free model text reaches the customer any more, so there is nothing to inject into it.
+- The wording is less varied: two customers with the same use and product read the same text.
+- A new use case needs its sentences in both languages; the file is checked at start-up.
+- The model prompts and their validator stay in the code for comparison, for example on a machine
+  with a GPU or with a larger model.

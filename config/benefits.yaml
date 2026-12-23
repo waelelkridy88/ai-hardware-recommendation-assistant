@@ -1,0 +1,155 @@
+# What each strength of a computer helps with, per use (Phase 7, step C).
+#
+# This file is customer wording, owned by the store, not by the code. The explanation of the best
+# match is built from these sentences; the values in {braces} come from the database.
+# Loaded and validated by src/hw_assistant/benefits.py. Tests: tests/test_benefits.py.
+#
+# Rules for every sentence:
+#   - Say what the part HELPS WITH. Never promise speed, smoothness or results: the catalog has no
+#     benchmark data ("runs games smoothly" is not allowed).
+#   - Do not compare with other products, and do not mention the price.
+#   - Must be true for EVERY product in the catalog, Apple and Snapdragon included: Apple graphics
+#     are not a "card", workstation cards are not "made for games", and Revit has no macOS version.
+#   - Plain words: the reader does not know hardware terms.
+# Code uses a sentence only when it is true for the product:
+#   cpu, gpu, ram, storage   the part reaches the recommended level for the customer's uses
+#   weight                   the laptop weighs 1.5 kg or less
+#   screen                   the screen is 15 inches or larger
+# The order is the order of importance for that use; at most three sentences are shown.
+# Wording approved by the project owner on 2026-12-23.
+
+office:
+  - part: ram
+    en: "{ram} GB RAM helps keep several files and browser tabs open together."
+    ar: "ذاكرة {ram} GB تساعد على فتح عدة ملفات وصفحات إنترنت معاً."
+  - part: cpu
+    en: "The {cpu} processor suits Excel, email and video calls."
+    ar: "معالج {cpu} مناسب لبرامج مثل إكسل والبريد الإلكتروني ومكالمات الفيديو."
+  - part: weight
+    en: "At {weight} kg, it is easy to take to meetings."
+    ar: "وزنه {weight} kg، فيسهل حمله إلى الاجتماعات."
+  - part: screen
+    en: "The {screen} inch screen gives room for wide tables and documents."
+    ar: "شاشة {screen} بوصة تتيح مساحة للجداول والمستندات العريضة."
+  - part: storage
+    en: "The {storage} has room for your documents and programs."
+    ar: "مساحة التخزين {storage} تتسع لمستنداتك وبرامجك."
+
+study:
+  - part: ram
+    en: "{ram} GB RAM helps keep lessons, notes and browser tabs open together."
+    ar: "ذاكرة {ram} GB تساعد على فتح الدروس والملاحظات وصفحات الإنترنت معاً."
+  - part: weight
+    en: "At {weight} kg, it is easy to carry to class."
+    ar: "وزنه {weight} kg، فيسهل حمله إلى الصف."
+  - part: cpu
+    en: "The {cpu} processor suits online lessons and study programs."
+    ar: "معالج {cpu} مناسب للدروس عبر الإنترنت وبرامج الدراسة."
+  - part: screen
+    en: "The {screen} inch screen gives room for reading and writing side by side."
+    ar: "شاشة {screen} بوصة تتيح مساحة للقراءة والكتابة جنباً إلى جنب."
+  - part: storage
+    en: "The {storage} has room for books, projects and recorded lessons."
+    ar: "مساحة التخزين {storage} تتسع للكتب والمشاريع والدروس المسجلة."
+
+programming:
+  - part: ram
+    en: "{ram} GB RAM helps run the code editor, browser and tools such as Docker together."
+    ar: "ذاكرة {ram} GB تساعد على تشغيل محرر الكود والمتصفح وأدوات مثل Docker معاً."
+  - part: cpu
+    en: "The {cpu} processor suits building and testing code."
+    ar: "معالج {cpu} مناسب لبناء الكود واختباره."
+  - part: storage
+    en: "The {storage} has room for projects and development tools."
+    ar: "مساحة التخزين {storage} تتسع للمشاريع وأدوات التطوير."
+  - part: screen
+    en: "The {screen} inch screen gives room for code and results side by side."
+    ar: "شاشة {screen} بوصة تتيح مساحة لعرض الكود والنتائج جنباً إلى جنب."
+  - part: weight
+    en: "At {weight} kg, it is easy to carry between home and work."
+    ar: "وزنه {weight} kg، فيسهل حمله بين البيت والعمل."
+
+gaming:
+  - part: gpu
+    en: "The {gpu} graphics draw the game on the screen, the part that matters most for gaming."
+    ar: "وحدة الرسوم {gpu} تعرض مشاهد اللعبة على الشاشة، وهي أهم قطعة للألعاب."
+  - part: ram
+    en: "{ram} GB RAM helps keep a game and a voice chat open together."
+    ar: "ذاكرة {ram} GB تساعد على تشغيل اللعبة والمحادثة الصوتية معاً."
+  - part: storage
+    en: "The {storage} has room for several large games."
+    ar: "مساحة التخزين {storage} تتسع لعدة ألعاب كبيرة."
+  - part: cpu
+    en: "The {cpu} processor handles the game's calculations, such as movement and opponents."
+    ar: "معالج {cpu} يتولى حسابات اللعبة، مثل الحركة والخصوم."
+  - part: screen
+    en: "The {screen} inch screen gives a wide view of the game."
+    ar: "شاشة {screen} بوصة تتيح رؤية واسعة للعبة."
+
+video_editing:
+  - part: gpu
+    en: "The {gpu} graphics help with video effects and exporting."
+    ar: "وحدة الرسوم {gpu} تساعد في مؤثرات الفيديو وتصدير المقاطع."
+  - part: ram
+    en: "{ram} GB RAM helps when working with large video files."
+    ar: "ذاكرة {ram} GB تساعد عند العمل على ملفات فيديو كبيرة."
+  - part: cpu
+    en: "The {cpu} processor suits editing and exporting video."
+    ar: "معالج {cpu} مناسب لمونتاج الفيديو وتصديره."
+  - part: storage
+    en: "The {storage} has room for video files, which take a lot of space."
+    ar: "مساحة التخزين {storage} تتسع لملفات الفيديو التي تحتاج مساحة كبيرة."
+  - part: screen
+    en: "The {screen} inch screen gives room for the preview and the timeline."
+    ar: "شاشة {screen} بوصة تتيح مساحة للمعاينة وشريط المونتاج."
+
+graphic_design:
+  - part: gpu
+    en: "The {gpu} graphics help with design programs such as Photoshop."
+    ar: "وحدة الرسوم {gpu} تساعد في برامج التصميم مثل Photoshop."
+  - part: ram
+    en: "{ram} GB RAM helps when a design has many layers."
+    ar: "ذاكرة {ram} GB تساعد عندما يحتوي التصميم على طبقات كثيرة."
+  - part: screen
+    en: "The {screen} inch screen gives room for the design and the tools."
+    ar: "شاشة {screen} بوصة تتيح مساحة للتصميم والأدوات."
+  - part: cpu
+    en: "The {cpu} processor suits design programs."
+    ar: "معالج {cpu} مناسب لبرامج التصميم."
+  - part: storage
+    en: "The {storage} has room for images and design files."
+    ar: "مساحة التخزين {storage} تتسع للصور وملفات التصميم."
+
+cad:
+  - part: gpu
+    en: "The {gpu} graphics help when viewing and turning 3D models."
+    ar: "وحدة الرسوم {gpu} تساعد عند عرض النماذج ثلاثية الأبعاد وتدويرها."
+  - part: ram
+    en: "{ram} GB RAM helps when opening large drawings and models."
+    ar: "ذاكرة {ram} GB تساعد عند فتح الرسومات والنماذج الكبيرة."
+  - part: cpu
+    en: "The {cpu} processor suits engineering and drawing programs."
+    ar: "معالج {cpu} مناسب لبرامج الهندسة والرسم."
+  - part: screen
+    en: "The {screen} inch screen gives room for detailed drawings."
+    ar: "شاشة {screen} بوصة تتيح مساحة للرسومات الدقيقة."
+  - part: storage
+    en: "The {storage} has room for projects and engineering programs."
+    ar: "مساحة التخزين {storage} تتسع للمشاريع والبرامج الهندسية."
+
+general:
+  - part: ram
+    en: "{ram} GB RAM helps keep several programs open together."
+    ar: "ذاكرة {ram} GB تساعد على تشغيل عدة برامج معاً."
+  - part: cpu
+    en: "The {cpu} processor suits browsing, video and everyday programs."
+    ar: "معالج {cpu} مناسب للتصفح ومشاهدة الفيديو والبرامج اليومية."
+  - part: weight
+    en: "At {weight} kg, it is easy to carry."
+    ar: "وزنه {weight} kg، فيسهل حمله."
+  - part: screen
+    en: "The {screen} inch screen is comfortable for reading and watching video."
+    ar: "شاشة {screen} بوصة مريحة للقراءة ومشاهدة الفيديو."
+  - part: storage
+    en: "The {storage} has room for photos, files and programs."
+    ar: "مساحة التخزين {storage} تتسع للصور والملفات والبرامج."

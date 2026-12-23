@@ -5,7 +5,7 @@
     uv run eval/run_conversation_eval.py --prompt v5-compact   # another extraction prompt version
 
 Every customer message goes through the whole pipeline: extraction (LLM) -> conversation
-state and clarification -> ranking -> explanation (LLM for the top product). Each turn is
+state and clarification -> ranking -> explanation (the default version). Each turn is
 checked against the expectations in eval/conversations.yaml, plus these checks on every turn:
 
 - language:   all assistant text (questions, notes, explanations) is in the expected language,
@@ -21,7 +21,7 @@ first words within 10 s.
 Phase 6 adds two measures:
 - timing as the customer sees it in the chat window: the first real words (the reply, or the
   product cards) and the complete answer (cards plus the checked explanation),
-- concreteness: whether the model's explanation names at least one fact of the product
+- concreteness: whether the top explanation names at least one fact of the product
   (a number, or a word from its processor or graphics name), instead of generic praise.
 Raw results go to eval/results/ (not committed).
 """
@@ -39,7 +39,7 @@ import yaml
 
 from hw_assistant.catalog import connect, get_product
 from hw_assistant.conversation import OFFICE_ASSUMED, MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation
-from hw_assistant.explanation import catalog_makes, explain
+from hw_assistant.explanation import catalog_makes, explain, names_a_fact
 from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, PROMPTS, extract
 from hw_assistant.matching import build_criteria
 from hw_assistant.ranking import OVER_BUDGET_LIMIT, recommend
@@ -50,16 +50,11 @@ DATASET = HERE / "conversations.yaml"
 RESULTS = HERE / "results"
 
 
-_GENERIC = {"intel", "amd", "nvidia", "apple", "core", "laptop", "graphics", "geforce", "radeon", "with", "ultra"}
-
-
 def concrete(why: str, product) -> bool:
     """The model's own words name a fact of this product: a number, or a word from its CPU or
     GPU name. The limitation note that code appends (" Note: ...") is not the model's, so it is cut off."""
     why = re.split(r" Note: | ملاحظة: ", why)[0]
-    words = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", f"{product.cpu} {product.gpu}")} - _GENERIC
-    text = why.lower()
-    return bool(re.search(r"\d", why)) or any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
+    return names_a_fact(why, product)
 
 
 def as_list(value):
@@ -232,7 +227,8 @@ def main() -> None:
     print(f"Language consistency:        {sum(t['language_ok'] for t in turns)}/{len(turns)} turns (target 100%)")
     print(f"Product integrity:           {sum(t['integrity_ok'] for t in recommend_turns)}/{len(recommend_turns)}"
           f" recommendation turns, {len(products)} products (target 100%)")
-    print(f"Top explanation from model:  {sum(p['source'] == 'llm' for p in top)}/{len(top)}"
+    print("Top explanation written by:  " + (", ".join(
+        f"{s} {sum(p['source'] == s for p in top)}/{len(top)}" for s in sorted({p["source"] for p in top})) or "-")
           + "".join(f"\n  rejected: {p['rejected_because']}" for p in top if p["rejected_because"]))
     print(f"Extraction time per message: avg {sum(extraction) / len(extraction):.1f}s, max {max(extraction):.1f}s")
     if explanation:
@@ -243,10 +239,8 @@ def main() -> None:
           f" within 10 s: {sum(s <= 10 for s in first)}/{len(first)} (brief target 10 s)")
     if complete:
         print(f"Complete recommendation:     avg {sum(complete) / len(complete):.1f}s, max {max(complete):.1f}s")
-    model_top = [p for p in top if p["source"] == "llm"]
-    if model_top:
-        print(f"Top explanations naming a product fact: {sum(p['concrete'] for p in model_top)}/{len(model_top)}"
-              " (the rest are generic praise)")
+    if top:
+        print(f"Top explanations naming a product fact: {sum(p['concrete'] for p in top)}/{len(top)}")
 
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / f"conversations-{args.prompt}-{datetime.now():%Y%m%d-%H%M%S}.json"

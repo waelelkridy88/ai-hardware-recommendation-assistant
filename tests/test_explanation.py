@@ -1,6 +1,7 @@
 """Grounded explanations with a fake model: validator, templates and fallbacks. No LLM, no database."""
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -72,26 +73,26 @@ def test_validator(why, problem):
 
 def test_only_the_top_product_is_sent_to_the_model():
     fake = FakeModel({1: "Strong RTX 4060 graphics and 16 GB RAM for smooth gaming."})
-    result = explain(RESULT, ["gaming"], "en", MAKES, ask=fake)
+    result = explain(RESULT, ["gaming"], "en", MAKES, version="v2-strengths", ask=fake)
     assert [p["product"] for p in fake.requests[0]["products"]] == [1]
     assert [x.source for x in result.items] == ["llm", "template", "template"]
 
 
 def test_invented_number_falls_back_to_the_template_and_says_why():
-    result = explain(RESULT, ["gaming"], "en", MAKES, ask=FakeModel({1: "It has 32 GB RAM."}))
+    result = explain(RESULT, ["gaming"], "en", MAKES, version="v2-strengths", ask=FakeModel({1: "It has 32 GB RAM."}))
     top = result.items[0]
     assert top.source == "template" and "32" in top.rejected_because
     assert top.why == template_why(top.recommendation, ["gaming"], "en", GAMING.recommended)
 
 
 def test_model_failure_gives_templates_for_all_products():
-    result = explain(RESULT, ["gaming"], "ar", MAKES, ask=FakeModel(error=TimeoutError()))
+    result = explain(RESULT, ["gaming"], "ar", MAKES, version="v2-strengths", ask=FakeModel(error=TimeoutError()))
     assert result.error == "TimeoutError"
     assert [x.source for x in result.items] == ["template"] * 3
 
 
 def test_missing_reason_falls_back():
-    result = explain(RESULT, ["gaming"], "en", MAKES, ask=FakeModel({2: "wrong product number"}))
+    result = explain(RESULT, ["gaming"], "en", MAKES, version="v2-strengths", ask=FakeModel({2: "wrong product number"}))
     assert result.items[0].source == "template" and result.items[0].rejected_because == "missing"
 
 
@@ -166,3 +167,43 @@ def test_only_light_laptops_get_a_weight_fact():
 def test_numbers_are_compared_by_value():
     facts = dict(FACTS, screen="14.0 inch")
     assert validate("Its 14 inch screen and 16 GB RAM suit gaming.", facts, "en", "HP", MAKES) is None
+
+
+# --- Prompt v3: concrete and grounded (Phase 7, step C) ----------------------------------------
+
+def _with_specs(met):
+    return replace(RESULT.items[0], recommended_specs_met=tuple(met), fit_score=len(met))
+
+
+def _v3(met, text, language="en"):
+    fake = FakeModel({1: text})
+    result = explain(replace(RESULT, items=[_with_specs(met)]), ["gaming"], language, MAKES, ask=fake,
+                     version="v3-named-facts")
+    return result.items[0]
+
+
+def test_strengths_leave_out_specs_below_the_recommended_level():
+    from hw_assistant.explanation import strengths
+    p, spec = RESULT.items[0].product, RESULT.criteria.recommended
+    found = strengths(_with_specs(["cpu_tier"]), spec)
+    assert f"{p.cpu} processor" in found and not any("RAM" in s or "SSD" in s or "graphics" in s for s in found)
+
+
+def test_v3_rejects_praise_of_a_weak_spec():
+    """v2 wrote "enough memory" right before the note that the memory is below the recommendation."""
+    p = RESULT.items[0].product
+    item = _v3(["cpu_tier"], f"The {p.cpu} runs games well, with enough memory.")
+    assert item.source == "template" and "memory" in item.rejected_because
+
+
+def test_v3_sees_the_weak_spec_through_arabic_diacritics():
+    p = RESULT.items[0].product
+    item = _v3(["ram_gb"], f"مُعالج قوي وذاكرة {p.ram_gb} GB RAM مناسبة للألعاب.", "ar")
+    assert item.source == "template" and "processor" in item.rejected_because
+
+
+def test_v3_rejects_generic_praise_and_accepts_a_named_fact():
+    p, all_met = RESULT.items[0].product, ["cpu_tier", "gpu_tier", "ram_gb", "storage_gb"]
+    assert _v3(all_met, "A strong processor and plenty of memory.").rejected_because == "names no product fact"
+    good = _v3(all_met, f"With {p.ram_gb} GB RAM, games and other programs stay open together.")
+    assert good.source == "llm"

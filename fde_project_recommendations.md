@@ -28,7 +28,7 @@ The LLM should primarily:
 - Understand the customer's conversational input.
 - Ask relevant follow-up questions.
 - Extract requirements into a structured format.
-- Explain the results returned by the backend in clear language.
+- Explain the results returned by the backend in clear language. (Changed on 2026-12-23: code now writes this from reviewed sentences, see the update in ADR-0004.)
 
 The backend should:
 

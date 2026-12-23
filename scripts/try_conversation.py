@@ -7,8 +7,8 @@
 
 Each turn shows: what was understood from that message alone, what the assistant does (ask / recommend / no_change / out_of_scope),
 the merged requirements so far, and for "recommend" the top products from the catalog.
-Each product gets a short "why": from the LLM for the top product (with --with-llm or
---interactive), from rule-based templates otherwise. [llm] or [template] shows which.
+Each product gets a short "why" written by code: [benefits] for the top product, [template] for
+the others.
 """
 
 import argparse
@@ -89,7 +89,7 @@ def summary(r) -> str:
     return text
 
 
-def show_turn(conn, conversation: Conversation, message: str, use_llm: bool) -> None:
+def show_turn(conn, conversation: Conversation, message: str) -> None:
     print(f"\nCUSTOMER: {message}")
     turn = conversation.handle(message)
     if turn.understood is None:
@@ -115,9 +115,8 @@ def show_turn(conn, conversation: Conversation, message: str, use_llm: bool) -> 
         if result.criteria.budget_converted_from:
             amount, currency = result.criteria.budget_converted_from
             print(f"  budget: {amount:,} {currency} = {result.criteria.max_price_aed:,} AED")
-        explained = explain(result, turn.requirements.use_cases, turn.language, catalog_makes(conn),
-                            llm_items=1 if use_llm else 0)
-        if use_llm and result.items:
+        explained = explain(result, turn.requirements.use_cases, turn.language, catalog_makes(conn))
+        if explained.seconds:
             print(f"  (LLM explanation: {explained.seconds:.1f} s"
                   + (f", failed: {explained.error})" if explained.error else ")"))
         for n, x in enumerate(explained.items, 1):
@@ -145,7 +144,7 @@ def main() -> None:
         print("Type a message (empty line to quit). Each message takes about 25 s on this machine.")
         conversation = Conversation(extractor=timed_llm_extractor)
         while message := input("\n> ").strip():
-            show_turn(conn, conversation, message, use_llm=True)
+            show_turn(conn, conversation, message)
         return
 
     for number, (title, messages) in enumerate(CONVERSATIONS, 1):
@@ -156,7 +155,7 @@ def main() -> None:
         extractor = timed_llm_extractor if args.with_llm else ScriptedExtractor(messages)
         conversation = Conversation(extractor=extractor)
         for message, _ in messages:
-            show_turn(conn, conversation, message, use_llm=args.with_llm)
+            show_turn(conn, conversation, message)
     print("=" * 100)
     conn.close()
 
