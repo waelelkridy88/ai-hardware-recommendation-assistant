@@ -5,3 +5,7 @@ __pycache__/
 *.log
 eval/results/
 logs/
+
+# Local start and stop scripts (this machine only)
+/start.bat
+/stop.bat

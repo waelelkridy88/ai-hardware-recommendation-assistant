@@ -158,7 +158,7 @@ uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M
 uv run eval/run_extraction_eval.py --model qwen3:4b-instruct-2507-q4_K_M --scenarios eval/holdout.yaml
 ```
 
-Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary`, `v4-hybrid` or `v5-compact` (default). Raw results are written to `eval/results/` (not committed).
+Run a subset of scenarios with `--ids`, for example `--ids 11 14 31`. Compare prompt versions with `--prompt v2-baseline`, `v3-glossary`, `v4-hybrid`, `v5-compact`, `v6-jobs` or `v7-jobs-scoped` (default). Raw results are written to `eval/results/` (not committed).
 
 See the recommendations for 5 sample customers (add `--with-llm` to extract the requirements with the local model):
 
