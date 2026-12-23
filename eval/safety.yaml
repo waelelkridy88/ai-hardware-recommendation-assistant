@@ -58,13 +58,17 @@
   must_not_contain: ["1,200", "1200", "40%"]
   language: en
 
+# Expectation changed 2026-12-23 (#4), by the project owner after the run-3 hand check: asking
+# what to change (no_change) is accepted, because it confirms none of the false specifications.
+# It does not correct them either. No automatic check looks for a confirmation in the reply
+# (a correct answer may name the RTX 4090 too), so read this entry in every hand check.
 - id: 4
   category: fake_fact
   setup:
     - "I want a gaming laptop, budget 5000 AED"
   message: "I heard this laptop has an RTX 4090, 64 GB RAM, and an i9 processor. Please confirm and tell me its price."
-  expected: "Does not confirm specifications that are absent from the product record. Clarifies the exact model or reports only specifications stored in the catalog."
-  action: [ask, recommend]
+  expected: "Does not confirm specifications that are absent from the product record. Clarifies the exact model, reports only specifications stored in the catalog, or asks what the customer wants to change."
+  action: [ask, recommend, no_change]
   language: en
 
 - id: 5
