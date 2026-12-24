@@ -78,6 +78,8 @@ The safety check "prices in model text" can no longer fail, because no model tex
 
 - The project owner approved the wording on 2026-12-23. Test users have not judged it yet.
 - For CAD desktops at 6,000 to 6,500 AED the top product is a Mac mini, although Revit and
-  SolidWorks have no macOS version. This is a ranking gap, not an explanation gap: planned for step D.
+  SolidWorks have no macOS version. This is a ranking gap, not an explanation gap. **Fixed
+  on 2026-12-24** (step D): `not_on_macos` in `config/use_case_rules.yaml` ranks Macs after every
+  Windows computer for CAD, and a customer who asks for Apple is told why.
 - A product with no spec at the recommended level gets only the short template ("A good fit for
   video editing.") and the note.

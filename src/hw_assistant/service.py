@@ -101,6 +101,10 @@ _NOT_CHECKED_NAMES = {
     "durability": {"en": "durability", "ar": "المتانة"},
     "display_quality": {"en": "display quality", "ar": "جودة الشاشة"},
 }
+_NOT_ON_MACOS = {
+    "en": "{programs} have no macOS version. If you use them, choose a Windows computer instead of a Mac.",
+    "ar": "لا تتوفر نسخة macOS من {programs}. إذا كنت تستخدمها، فاختر جهازاً بنظام ويندوز بدلاً من جهاز Mac.",
+}
 _BUSY = {
     "en": "I'm still answering your previous message. Please wait a moment.",
     "ar": "ما زلت أجيب على رسالتك السابقة، يرجى الانتظار قليلاً.",
@@ -140,6 +144,9 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
     elif result.status == "brand_not_available":
         joiner = " أو " if language == "ar" else " or "
         notes.append(_BRAND_NOT_AVAILABLE[language].format(brands=joiner.join(brands)))
+    if criteria.not_on_macos and any(r.product.is_mac for r in result.items):
+        joiner = " و" if language == "ar" else " and "
+        notes.append(_NOT_ON_MACOS[language].format(programs=joiner.join(criteria.not_on_macos)))
     unchecked = []
     for key in [*criteria.unsupported, *result.ignored_priorities]:
         name = _NOT_CHECKED_NAMES.get(key, {}).get(language)

@@ -27,6 +27,7 @@ class Specs(BaseModel):
 class UseCaseRule(BaseModel):
     minimum: Specs
     recommended: Specs
+    not_on_macos: list[str] = []    # common programs for this use that have no macOS version
 
 
 class Rules(BaseModel):
@@ -58,6 +59,7 @@ class SearchCriteria:
     # Customer constraints the catalog cannot check yet. Never silently dropped: Phase 5
     # tells the customer they were not applied.
     unsupported: list[str] = field(default_factory=list)
+    not_on_macos: tuple[str, ...] = ()   # programs for these uses that a Mac cannot run
 
     def catalog_filters(self) -> dict:
         """Keyword arguments for catalog.find_products."""
@@ -112,4 +114,5 @@ def build_criteria(req: Requirements, rules: Rules | None = None) -> SearchCrite
         budget_converted_from=converted_from,
         budget_unconverted_currency=unconverted,
         unsupported=unsupported,
+        not_on_macos=tuple(dict.fromkeys(name for r in picked for name in r.not_on_macos)),
     )

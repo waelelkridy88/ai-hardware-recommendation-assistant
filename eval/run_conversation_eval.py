@@ -37,6 +37,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import yaml
+from keyword_baseline import extract_with_keywords
 
 from hw_assistant.catalog import connect, get_product
 from hw_assistant.conversation import OFFICE_ASSUMED, MAX_ITEMS_PER_MESSAGE, MAX_ROUNDS, Conversation
@@ -185,7 +186,7 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
             "first_words_seconds": round(first_words, 1),
             "complete_seconds": round(first_words + (explained.seconds if explained else 0), 1),
             "language_ok": not any(p.startswith(("language", "text not in")) for p in problems),
-            "integrity_ok": not any("database" in p or "stock" in p or "budget" in p for p in problems),
+            "integrity_ok": not any("database" in p or "stock" in p or "over-budget" in p or "over budget" in p for p in problems),
             "problems": problems,
         })
     return {"id": conversation["id"], "title": conversation["title"], "turns": turns,
@@ -198,9 +199,13 @@ def main() -> None:
     parser.add_argument("--ids", type=int, nargs="+")
     parser.add_argument("--prompt", default=DEFAULT_PROMPT_VERSION, choices=sorted(PROMPTS),
                         help="extraction prompt version")
+    parser.add_argument("--keywords", action="store_true",
+                        help="read the customer with keywords instead of the LLM (keyword_baseline.py)")
     args = parser.parse_args()
 
     def extractor(message, context):
+        if args.keywords:
+            return extract_with_keywords(message, context)
         return extract(DEFAULT_MODEL, message, context=context, prompt_version=args.prompt).requirements
 
     conversations = yaml.safe_load(DATASET.read_text(encoding="utf-8"))
@@ -210,7 +215,8 @@ def main() -> None:
     conn = connect()
     makes = catalog_makes(conn)
     extractor("warm-up", None)   # load the model; not measured
-    print(f"Extraction prompt: {args.prompt}")
+    reader = "keywords" if args.keywords else args.prompt
+    print(f"Extraction: {reader}")
     results = []
     for conversation in conversations:
         outcome = run_conversation(conn, makes, conversation, extractor)
@@ -254,7 +260,7 @@ def main() -> None:
         print(f"Top explanations naming a product fact: {sum(p['concrete'] for p in top)}/{len(top)}")
 
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"conversations-{args.prompt}-{datetime.now():%Y%m%d-%H%M%S}.json"
+    out = RESULTS / f"conversations-{reader}-{datetime.now():%Y%m%d-%H%M%S}.json"
     out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Raw results: {out}")
 

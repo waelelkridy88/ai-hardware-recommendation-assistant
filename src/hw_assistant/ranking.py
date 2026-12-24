@@ -9,6 +9,8 @@ produced here (Phase 5). Decisions agreed on 2026-12-16:
 2. Over budget (problem brief, criterion 9): at most ONE product, at most 15% above the
    budget, only when no in-budget product fits or the customer asks for alternatives.
 3. Top 3 by default, never two products with the same make + model.
+4. When common programs for the use have no macOS version (CAD), Macs come after every other
+   product, whatever their fit (2026-12-24). They are not removed: some CAD programs run on a Mac.
 """
 
 from dataclasses import dataclass, field, replace
@@ -87,7 +89,8 @@ def sort_key(product: Product, recommended: Specs, priorities: list[str]):
 def rank(candidates: list[Product], criteria: SearchCriteria, priorities: list[str],
          top_n: int = DEFAULT_TOP_N) -> list[Product]:
     """Best-first, with no two products sharing make + model."""
-    ordered = sorted(candidates, key=lambda p: sort_key(p, criteria.recommended, priorities))
+    ordered = sorted(candidates, key=lambda p: (bool(criteria.not_on_macos) and p.is_mac,
+                                                sort_key(p, criteria.recommended, priorities)))
     picked, seen = [], set()
     for product in ordered:
         family = (product.make.lower(), product.model.lower())

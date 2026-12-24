@@ -47,6 +47,10 @@ class Product:
         return self.stock > 0
 
     @property
+    def is_mac(self) -> bool:
+        return self.make.lower() == "apple"
+
+    @property
     def name(self) -> str:
         return " ".join(p for p in (self.make, self.model, self.sub_model) if p)
 

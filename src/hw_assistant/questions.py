@@ -144,6 +144,25 @@ NOT_TESTED: dict[Language, str] = {
     "ar": "ليس لدينا نتائج اختبار لألعاب أو برامج محددة، لذلك يرجى مراجعة متطلبات البرنامج نفسه أيضاً.",
 }
 
+# Programs without a macOS version (use_case_rules.yaml, not_on_macos), as customers write them.
+_PROGRAMS = {
+    "Revit": re.compile(r"\brevit\b|ريفيت|ريفت", re.I),
+    "SolidWorks": re.compile(r"\bsolid ?works\b|سوليد ?ووركس|سوليد ?وركس", re.I),
+}
+NO_MACOS_VERSION: dict[Language, str] = {
+    "en": "No: {program} has no macOS version, and the {name} is a Mac.",
+    "ar": "لا، لا تتوفر نسخة macOS من {program}، وجهاز {name} يعمل بنظام macOS.",
+}
+
+
+def _no_macos_version(message: str, products: list[Product], language: Language) -> list[str]:
+    """One line per asked program and Mac in the question, for programs that do not run on a Mac."""
+    listed = {name for rule in load_rules().use_cases.values() for name in rule.not_on_macos}
+    return [NO_MACOS_VERSION[language].format(program=program, name=products[i].name)
+            for program, pattern in _PROGRAMS.items() if program in listed and pattern.search(message)
+            for i in focus(message, products) if products[i].is_mac]
+
+
 # --- 3. The facts, written by code ---------------------------------------------------------------
 
 _SPECS = {"cpu": "cpu_tier", "gpu": "gpu_tier", "ram": "ram_gb", "storage": "storage_gb"}
@@ -513,6 +532,9 @@ def answer_question(message: str, shown: RecommendationResult, use_cases: list[s
     known = build_facts(message, shown, use_cases, language)
     facts = known.texts
     if _RUNS.search(message):
+        blocked = _no_macos_version(message, [r.product for r in shown.items], language)
+        if blocked:
+            return Answer("\n".join(blocked), "facts", facts=tuple(facts))
         # The model answered "yes, it can run Photoshop", which no data supports, even when told
         # not to. The level for that kind of use is what the store knows, so code says it.
         return Answer("\n".join([*facts[:MAX_FALLBACK_FACTS], NOT_TESTED[language]]), "facts", facts=tuple(facts))

@@ -1,5 +1,6 @@
 """Ranking rules on hand-made products: no database needed."""
 
+from dataclasses import replace
 from decimal import Decimal
 from itertools import count
 
@@ -84,3 +85,12 @@ def test_performance_ignores_the_gpu_when_the_job_does_not_need_one():
     assert rank([gaming, ultrabook], office, ["performance"]) == [gaming, ultrabook]   # tie on CPU: cheaper
     faster_cpu = product(model="Slim 5", cpu=4, gpu=2, price=3500)
     assert rank([gaming, faster_cpu], office, ["performance"])[0] == faster_cpu
+
+
+def test_macs_come_last_when_programs_for_the_use_have_no_macos_version():
+    """A Mac mini was the best match for CAD at 6,000 AED, although Revit has no macOS version."""
+    mac = product(make="Apple", model="Mac mini", cpu=5, gpu=5, ram=32, storage=1024, price=5999)
+    pc = product(make="Lenovo", model="Tower", price=4499)
+    assert rank([mac, pc], CRITERIA, []) == [mac, pc]
+    assert rank([mac, pc], replace(CRITERIA, not_on_macos=("Revit",)), []) == [pc, mac]
+    assert rank([mac], replace(CRITERIA, not_on_macos=("Revit",)), []) == [mac]   # not removed

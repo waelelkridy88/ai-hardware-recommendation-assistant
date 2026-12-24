@@ -38,6 +38,10 @@ use_cases:
   cad:
     minimum:     {cpu_tier: 3, gpu_tier: 3, ram_gb: 16, storage_gb: 512}
     recommended: {cpu_tier: 4, gpu_tier: 4, ram_gb: 32, storage_gb: 512}
+    # Common programs for this use that have no macOS version. Macs are ranked after every Windows
+    # computer, and the customer is told why. AutoCAD and SketchUp do run on a Mac, so a Mac is
+    # not removed. Added 2026-12-24.
+    not_on_macos: [Revit, SolidWorks]
 
 # Fixed conversion rates to AED (CLAUDE.md rule 9). The customer is told the converted value.
 # A rate of null means "not configured": the budget is NOT converted, and the assistant asks

@@ -69,7 +69,7 @@ flowchart TD
 | 4. Search and ranking | Filtering, fit scoring, over-budget rule, top 3 | Done |
 | 5. Conversation | Conversation state, clarifying questions, grounded explanations | Done |
 | 6. Chat interface | API, staged answers, mock store page with an Arabic (RTL) and English chat widget | Done |
-| 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | Planned |
+| 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | In progress: [scorecard](docs/phase-7-evaluation/scorecard.md) done, user tests open |
 
 No quality numbers are claimed until they are measured against the evaluation set.
 
@@ -111,6 +111,9 @@ eval/
   scenarios.yaml          32 evaluation scenarios with expected extraction results
   holdout.yaml            12 unseen scenarios to check that prompt changes generalize
   run_extraction_eval.py  evaluation harness (scores each field, saves raw results)
+  run_relevance.py        judges recommended products against what the customer asked for
+  keyword_baseline.py     extraction with keywords only, to measure what the LLM adds
+  run_keyword_baseline.py scores it with the same rules
   conversations.yaml      13 multi-turn conversations, including the project owner's test sessions
   run_conversation_eval.py  full conversations with the real model, checked turn by turn
   run_explanation_eval.py   fixed cases to compare explanation prompt versions
