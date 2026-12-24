@@ -17,6 +17,7 @@ const UI = {
     busy: "I'm still answering your previous message.",
     failed: "The assistant is not reachable. Please check that the server is running and try again.",
     seconds: (s) => `${s} s`,
+    askMe: "You can ask me about these computers, for example: why the first one and not the second?",
     meets: (n) => `Meets ${n} of 4 recommended specs`,
   },
   ar: {
@@ -29,6 +30,7 @@ const UI = {
     busy: "ما زلت أجيب على رسالتك السابقة.",
     failed: "تعذر الوصول إلى المساعد. يرجى التأكد من تشغيل الخادم والمحاولة مرة أخرى.",
     seconds: (s) => `${s} ث`,
+    askMe: "يمكنك أن تسألني عن هذه الأجهزة، مثلاً: لماذا الأول وليس الثاني؟",
     meets: (n) => `يحقق ${n} من 4 مواصفات موصى بها`,
   },
 };
@@ -36,10 +38,14 @@ const WELCOME_AR = "أهلاً! أخبرني لماذا ستستخدم الجه�
 const ARABIC = /[\u0600-\u06FF]/;
 
 const $ = (id) => document.getElementById(id);
+// In an Arabic sentence the browser shows "16 GB RAM" as "GB RAM 16". Invisible isolate marks
+// (U+2066, U+2069) keep a number and its unit in reading order. The words are unchanged.
+const keepUnits = (text) => (ARABIC.test(text)
+  ? String(text).replace(/\d[\d.,]*\s?(?:GB|TB|kg)\b(?:\s(?:SSD|RAM)\b)?/g, "\u2066$&\u2069") : text);
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) node.textContent = keepUnits(text);
   return node;
 };
 const money = (value) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -184,6 +190,7 @@ function recommendations(event) {
     card.append(head, specs, labels, why, link);
     wrap.append(card);
   });
+  if (event.items.length > 1) wrap.append(el("p", "ask-me", t.askMe));
   $("messages").append(wrap);
   scrollDown();
 }
@@ -191,7 +198,7 @@ function recommendations(event) {
 function fillExplanation(event) {
   const why = $("messages").querySelector(`.why[data-code="${CSS.escape(event.code)}"]`);
   if (!why) return;
-  why.textContent = event.why;
+  why.textContent = keepUnits(event.why);
   why.className = "why";
   why.dataset.source = event.source;   // "llm" or "template", visible in the developer tools
 }

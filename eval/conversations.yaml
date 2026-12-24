@@ -220,3 +220,33 @@
       expect: {action: recommend, budget_aed: 1000, ranking_status: above_budget, screen_size: medium}
     - customer: ترجحلى اي واحد فيهم ؟
       expect: {action: answer}
+
+# Added 2026-12-23: questions about the shown products are answered by the model from facts
+# (questions.py), and what the customer needs stays the same.
+- id: 20
+  title: Questions about the products, then a new budget
+  language: en
+  turns:
+    - customer: Gaming laptop for 5000 AED
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 5000, form_factor: laptop, ranking_status: ok}
+    - customer: Why this one and not the second?
+      expect: {action: answer, about_products: true, use_cases: [gaming], budget_aed: 5000}
+    - customer: ok, and is it heavy?
+      expect: {action: answer, about_products: true}
+    - customer: Actually my budget is 6000
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 6000, ranking_status: ok}
+
+# Added 2026-12-24 from the owner's chat: a greeting is answered at once, and a skipped budget is
+# asked once more together with the device type.
+- id: 21
+  title: Two greetings, then a request without a budget
+  language: ar
+  turns:
+    - customer: كيف الحال
+      expect: {action: ask, asked: [use_case_details, budget]}
+    - customer: السلام عليكم
+      expect: {action: ask, asked: [use_case_details, budget]}
+    - customer: عاوز جهاز مناسب لابني في الصف الخامس
+      expect: {action: ask, asked: [budget, form_factor], use_cases: [study]}
+    - customer: لابتوب
+      expect: {action: recommend, use_cases: [study], form_factor: laptop, ranking_status: ok}

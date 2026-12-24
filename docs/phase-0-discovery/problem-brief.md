@@ -145,7 +145,7 @@ Rules:
 - Backend code decides *what* to ask, from the extraction's `missing_info` field. The LLM only reads the customer's answer.
 - Questions are fixed templates in Arabic and English, chosen by code, in the customer's reply language. Several missing items are asked together in one message, at most two items per message.
 - At most two rounds of clarifying questions. After that, the assistant recommends with stated assumptions. An assumption never invents a value: without a budget there is no price limit, and the reply says so (see decision #9).
-- An answer such as "I don't know" or "any" is recorded as "asked, no preference" and is never asked again.
+- An answer such as "I don't know" or "any" is recorded as "asked, no preference" and is never asked again. A budget that was skipped, not declined, is asked once more together with the device type (2026-12-24).
 - A new answer replaces an earlier value; a missing value never erases a known one.
 - Implemented in Phase 5 (conversation state and orchestration); Phase 1 already provides `missing_info`.
 

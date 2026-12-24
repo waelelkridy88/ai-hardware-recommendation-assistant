@@ -97,7 +97,22 @@ Rules:
 - No empty praise such as "powerful", "perfect" or "ideal" without the value behind it.
 - Do not mention weaknesses, prices, the budget, other products or other brands."""
 
-PROMPTS = {"v1-list": _PROMPT_V1, "v2-strengths": _PROMPT_V2, "v3-named-facts": _PROMPT_V3}
+# v4 (2026-12-23): the project owner wants the model to write the explanation. It now rewrites the
+# reviewed sentences of benefits.py, already true for this product, instead of finding reasons
+# itself. When a check fails, the customer sees those reviewed sentences unchanged.
+_PROMPT_V4 = """You are a friendly salesperson in an electronics store in the UAE.
+You receive the customer's uses and approved reasons why one product suits them.
+Tell the customer why this product suits them, by joining the reasons into one natural, warm paragraph of two or three short sentences (at most 45 words).
+
+Rules:
+- Write in {language}, speaking to the customer directly.
+- Use ONLY the approved reasons. Keep their meaning. Add no other feature, benefit, program or promise.
+- Keep at least two of the names and values, such as "16 GB", exactly as written.
+- Never say that something is fast, smooth, powerful, strong, perfect, ideal or the best.
+- Do not mention weaknesses, prices, the budget, other products or other brands."""
+
+PROMPTS = {"v1-list": _PROMPT_V1, "v2-strengths": _PROMPT_V2, "v3-named-facts": _PROMPT_V3,
+           "v4-from-benefits": _PROMPT_V4}
 # Decision 2026-12-23 (ADR-0004, update): the default needs no model. Code writes the top product's
 # explanation from reviewed sentences (benefits.py). The prompts stay for comparison.
 BENEFITS_VERSION = "benefits"
@@ -240,6 +255,18 @@ def praises_a_weak_spec(why: str, rec: Recommendation) -> str | None:
     return None
 
 
+# Claims the catalog has no data for. The reviewed sentences avoid them too (tests/test_benefits.py).
+PROMISES = re.compile(r"\b(smooth\w*|fast\w*|quick\w*|speed\w*|powerful\w*|strong\w*|perfect\w*|ideal\w*|best|better"
+                      r"|always|effortless\w*|seamless\w*|any game)\b"
+                      r"|سلاس|سلس|بسرعة|سريع|أسرع|مثالي|أفضل|دون توقف|دون تأخير|قوي", re.IGNORECASE)
+
+
+def promises(why: str) -> str | None:
+    """The first claim about performance or quality that the catalog cannot support, else None."""
+    found = PROMISES.search(_DIACRITICS.sub("", why))
+    return found.group(0) if found else None
+
+
 def check_grounded(why: str, rec: Recommendation) -> str | None:
     """Extra checks from prompt v3 on: concrete, and only about real strengths."""
     weak = praises_a_weak_spec(why, rec)
@@ -320,7 +347,10 @@ AskModel = Callable[[dict, Language, str, str], dict[int, str]]
 def ask_model(request: dict, language: Language, model: str,
               version: str = "v2-strengths") -> dict[int, str]:
     single = version != "v1-list"
-    if version == "v3-named-facts":
+    if version == "v4-from-benefits":
+        payload = {"customer_uses": request["customer_uses"],
+                   "product_type": request["products"][0]["type"], "approved_reasons": request["reasons"]}
+    elif version == "v3-named-facts":
         payload = {"customer_uses": request["customer_uses"],
                    "product_type": request["products"][0]["type"], "strengths": request["strengths"]}
     elif single:   # v2: one product, without the "below" facts the model must not talk about
@@ -363,6 +393,14 @@ def explain(result: RecommendationResult, use_cases: list[str], language: Langua
     facts = [product_facts(n, rec, specs_text) for n, rec in enumerate(result.items, 1)]
     request = {"customer_uses": [USE_CASE_NAMES[u]["en"] for u in use_cases or ["general"]],
                "products": facts[:llm_items], "strengths": strengths(result.items[0], recommended)}
+    from_benefits = version == "v4-from-benefits"
+    if from_benefits:
+        top = result.items[0]
+        request["reasons"] = benefit_sentences(
+            use_cases or ["general"],
+            true_parts(top.product, top.recommended_specs_met, recommended, LIGHT_KG), language)
+        if not request["reasons"]:   # no real strength: nothing for the model to say
+            llm_items = 0
 
     start = time.perf_counter()
     reasons: dict[int, str] = {}
@@ -382,14 +420,21 @@ def explain(result: RecommendationResult, use_cases: list[str], language: Langua
             continue
         why = reasons.get(n)
         problem = "missing" if why is None else validate(why, fact, language, rec.product.make, all_makes)
-        if problem is None and version == "v3-named-facts":
+        if from_benefits and problem is not None and problem.startswith("numbers"):
+            # "3D" stands in a reviewed sentence, not in the product facts.
+            problem = validate(why, fact | {"reasons": request["reasons"]}, language, rec.product.make, all_makes)
+        if problem is None and version in ("v3-named-facts", "v4-from-benefits"):
             problem = check_grounded(why, rec)
+        if problem is None and from_benefits and promises(why):
+            problem = f"promises what the catalog cannot support: {promises(why)}"
         if problem is None:
             # v2: the model wrote only strengths; code adds the limitation note word for word.
             note = limitation_note(rec, language, recommended) if version != "v1-list" else ""
             items.append(Explained(rec, why + note, "llm"))
         else:
-            items.append(Explained(rec, template, "template", problem))
+            fallback = (benefits_why(rec, use_cases, language, recommended), "benefits") if from_benefits \
+                else (template, "template")
+            items.append(Explained(rec, *fallback, problem))
     return ExplanationResult(items, seconds, error)
 
 

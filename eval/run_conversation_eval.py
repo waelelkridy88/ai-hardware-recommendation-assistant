@@ -31,6 +31,7 @@ import json
 import re
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -42,6 +43,7 @@ from hw_assistant.conversation import OFFICE_ASSUMED, MAX_ITEMS_PER_MESSAGE, MAX
 from hw_assistant.explanation import catalog_makes, explain, names_a_fact
 from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, PROMPTS, extract
 from hw_assistant.matching import build_criteria
+from hw_assistant.questions import answer_question
 from hw_assistant.ranking import OVER_BUDGET_LIMIT, recommend
 from hw_assistant.rules import detect_reply_language
 
@@ -72,6 +74,7 @@ def check_expectations(expect: dict, turn, criteria, status) -> list[str]:
         "restarted": turn.restarted,
         "office_assumed": OFFICE_ASSUMED[turn.language] in turn.text,
         "screen_size": turn.screen_size,
+        "about_products": turn.question is not None,
     }
     problems = []
     for key, wanted in expect.items():
@@ -126,6 +129,13 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
         extraction_seconds = time.perf_counter() - start
         criteria = build_criteria(turn.requirements)
 
+        answer = None
+        if turn.question:      # a question about the shown products, answered by the model
+            answer = answer_question(turn.question, chat.last_shown, turn.requirements.use_cases,
+                                     turn.language, makes)
+            turn = replace(turn, text="\n".join(filter(None, [turn.text, answer.text])))
+            extraction_seconds = time.perf_counter() - start
+
         status, texts, explained, problems = None, [turn.text] if turn.text else [], None, []
         first_words = extraction_seconds        # the reply, or the product cards (below)
         if turn.action == "recommend":
@@ -138,7 +148,7 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
             top = explained.items[0] if explained.items else None
             chat.record_result(status, None if top is None else {
                 "name": top.recommendation.product.name, "fit": top.recommendation.fit_score,
-                "why": top.why, "language": turn.language})
+                "why": top.why, "language": turn.language}, result)
             texts += [x.why for x in explained.items]
             problems += check_recommendation(conn, result)
 
@@ -169,6 +179,7 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
                  "concrete": concrete(x.why, x.recommendation.product)}
                 for x in explained.items],
             "text": turn.text,
+            "answer": None if answer is None else {"source": answer.source, "rejected_because": answer.rejected_because},
             "extraction_seconds": round(extraction_seconds, 1),
             "explanation_seconds": None if explained is None else round(explained.seconds, 1),
             "first_words_seconds": round(first_words, 1),

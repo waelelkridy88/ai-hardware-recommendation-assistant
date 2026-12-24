@@ -28,6 +28,7 @@ from hw_assistant.catalog import Product
 from hw_assistant.chatlog import ChatLogger, mask, mask_all
 from hw_assistant.conversation import Conversation, Extractor, Language, llm_extractor
 from hw_assistant.explanation import USE_CASE_NAMES, ExplanationResult, catalog_makes, explain
+from hw_assistant.questions import DEFAULT_QUESTION_VERSION, Answer, answer_question
 from hw_assistant.ranking import Recommendation, RecommendationResult, recommend
 from hw_assistant.schema import Requirements
 
@@ -37,6 +38,9 @@ Event = dict
 Recommender = Callable[[Requirements], RecommendationResult]
 # (result, use cases, language, how many items the LLM explains) -> explanations
 Explainer = Callable[[RecommendationResult, list[str], Language, int], ExplanationResult]
+
+# (question, products on the screen, use cases, language) -> checked answer
+Answerer = Callable[[str, RecommendationResult, list[str], Language], Answer]
 
 MAX_MESSAGE_CHARS = 500
 SESSION_IDLE_SECONDS = 60 * 60
@@ -207,6 +211,7 @@ class Pipeline:
     extractor: Extractor
     recommender: Recommender
     explainer: Explainer
+    answerer: Answerer | None = None   # questions about the shown products
     llm_items: int = 1
     warm_up: Callable[[], float] | None = None   # loads the model before the first customer
     versions: dict = field(default_factory=dict)  # model and prompt versions, for the chat log
@@ -223,8 +228,17 @@ class Pipeline:
                      assumptions=list(turn.assumptions))
         timings["understanding_s"] = round(time.perf_counter() - start, 1)
         language = turn.language
-        yield {"type": "reply", "action": turn.action, "language": language, "text": turn.text,
-               "asked": list(turn.asked), "restarted": turn.restarted}
+        reply = {"type": "reply", "action": turn.action, "language": language, "text": turn.text,
+                 "asked": list(turn.asked), "restarted": turn.restarted}
+        if turn.question and self.answerer and conversation.last_shown:
+            start = time.perf_counter()
+            answer = self.answerer(turn.question, conversation.last_shown, turn.requirements.use_cases, language)
+            timings["answer_s"] = round(time.perf_counter() - start, 1)
+            reply |= {"text": "\n".join(filter(None, [turn.text, answer.text])), "source": answer.source}
+            trace["answer"] = {"source": answer.source, "rejected_because": answer.rejected_because}
+            if answer.rejected_because:
+                log.info("question answered without the model's text: %s", answer.rejected_because)
+        yield reply
 
         if turn.action == "recommend":
             start = time.perf_counter()
@@ -247,7 +261,7 @@ class Pipeline:
                 best = templates.items[0]
                 top = {"name": best.recommendation.product.name, "fit": best.recommendation.fit_score,
                        "why": items[0]["why"], "language": language}
-            conversation.record_result(result.status, top)
+            conversation.record_result(result.status, top, result)
             yield {"type": "products", "language": language, "status": result.status,
                    "summary": search_summary(turn.requirements, result, language),
                    "notes": result_notes(result, turn.requirements.brand_preferences, language),
@@ -294,10 +308,18 @@ def default_pipeline() -> Pipeline:
                 makes.update(catalog_makes(conn))
         return explain(result, use_cases, language, makes, llm_items=llm_items)
 
+    def answerer(question, shown, use_cases, language) -> Answer:
+        if not makes:
+            with connect() as conn:
+                makes.update(catalog_makes(conn))
+        return answer_question(question, shown, use_cases, language, makes)
+
     return Pipeline(extractor=llm_extractor, recommender=recommender, explainer=explainer, warm_up=warm_up,
+                    answerer=answerer,
                     llm_items=0 if DEFAULT_EXPLAIN_VERSION == BENEFITS_VERSION else 1,
                     versions={"model": DEFAULT_MODEL, "extraction_prompt": DEFAULT_PROMPT_VERSION,
-                              "explanation_prompt": DEFAULT_EXPLAIN_VERSION})
+                              "explanation_prompt": DEFAULT_EXPLAIN_VERSION,
+                              "question_prompt": DEFAULT_QUESTION_VERSION})
 
 
 @dataclass
@@ -427,6 +449,7 @@ def turn_record(sid: str, turn: int, message: str, last_question: str | None, se
                          for p in (products or {}).get("items", []) if p.get("why_source") == "benefits"]
                         + [{"code": e["code"], "why": e["why"], "source": e["source"],
                             "rejected_because": rejected.get(e["code"])} for e in by_type.get("explanation", [])],
+        "answer": trace.get("answer"),     # a question about the products: who wrote the reply
         "explanation_error": trace.get("explanation_error"),
         "timings": (by_type.get("done") or [{}])[0].get("timings"),
         "completed": "done" in by_type,

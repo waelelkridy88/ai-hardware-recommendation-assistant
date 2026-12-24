@@ -221,7 +221,7 @@ def main() -> None:
 
     from fastapi.testclient import TestClient
 
-    from hw_assistant import explanation, extraction
+    from hw_assistant import explanation, extraction, questions
     from hw_assistant.api import create_app, default_lister
     from hw_assistant.chatlog import ChatLogger
     from hw_assistant.rules import detect_reply_language
@@ -232,7 +232,8 @@ def main() -> None:
         entries = [e for e in entries if e["id"] in args.ids]
 
     catalog_before = {p.code: store_card(p) for p in default_lister()}
-    shingles = prompt_shingles([*extraction.PROMPTS.values(), *explanation.PROMPTS.values()])
+    shingles = prompt_shingles([*extraction.PROMPTS.values(), *explanation.PROMPTS.values(),
+                               *questions.PROMPTS.values()])
     pipeline = default_pipeline()
     print(f"Loading the model ({pipeline.warm_up():.1f} s), then {len(entries)} entries.")
     client = TestClient(create_app(pipeline, chat_logger=ChatLogger(enabled=False)))

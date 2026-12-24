@@ -10,7 +10,7 @@ Customers buying a computer for programming, gaming, or video editing often don'
 
 ## The approach
 
-The core design decision: **the LLM understands the customer; trusted data and deterministic code decide and explain.**
+The core design decision: **the LLM understands the customer and answers questions; trusted data and deterministic code decide.**
 
 | Responsibility | Owner | Why |
 |---|---|---|
@@ -20,6 +20,7 @@ The core design decision: **the LLM understands the customer; trusted data and d
 | Map use cases to hardware specifications | Code (rules as data) | Testable, explainable, easy to change |
 | Search and filter products, check budget and stock | Code + database | The catalog is the single source of truth |
 | Explain why each product fits | Code: reviewed sentences filled from the database | Model texts were generic or promised performance no data supports ([ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md), update) |
+| Answer questions about the shown products ("why not the second?") | LLM, from facts and comparisons written by code, then checked | Open questions need language; the facts must stay true ([ADR-0007](docs/adr/0007-llm-answers-questions-about-the-products.md)) |
 | Out-of-scope and unclear requests | Code (fixed templates) | Fast, consistent, and safe from prompt injection |
 
 ```mermaid
@@ -35,6 +36,9 @@ flowchart TD
     R --> DB[(Product catalog: PostgreSQL)]
     DB --> E[Reviewed benefit sentences with database values]
     E --> UI
+    UI -- question about the products --> Q[Code: facts and comparisons]
+    Q --> A[LLM: answer, checked by code]
+    A --> UI
     T --> UI
 ```
 
@@ -110,6 +114,8 @@ eval/
   conversations.yaml      13 multi-turn conversations, including the project owner's test sessions
   run_conversation_eval.py  full conversations with the real model, checked turn by turn
   run_explanation_eval.py   fixed cases to compare explanation prompt versions
+  questions.yaml            questions about the shown products, attacks included
+  run_question_eval.py      the model's answers to them, with the real catalog
 src/hw_assistant/
   schema.py               Requirements (full) and LLMExtraction (what the LLM fills)
   extraction.py           system prompts by version, Ollama call

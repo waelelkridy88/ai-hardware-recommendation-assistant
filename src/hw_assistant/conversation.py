@@ -24,6 +24,8 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from hw_assistant.extraction import DEFAULT_MODEL, extract
+from hw_assistant.questions import asks_for_reasons, is_product_question
+from hw_assistant.ranking import RecommendationResult
 from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size, stated_uses
 from hw_assistant.schema import Requirements
 
@@ -132,16 +134,25 @@ _IGNORED_FOR_CHANGES = {"reply_language", "missing_info"}
 # Greetings are handled by code, not the model: the model labeled the same "كيف حالك" once
 # off_topic and once unclear (project owner's test, 2026-12-17). A message that STARTS with a
 # greeting gets a friendly first line, whatever else the turn does.
-_GREETING = re.compile(
-    r"^\W*(hi|hello|hey|good (morning|afternoon|evening)|how are you|salam)\b"
-    r"|^\W*(مرحبا|مرحباً|أهلا|اهلا|أهلاً|اهلاً|هلا|السلام عليكم|سلام عليكم|صباح الخير|مساء الخير"
-    r"|كيف حالك|كيفك|شلونك|إزيك|ازيك|عامل ايه|عامل إيه)",
+_SALAM = r"(?:و?عليكم السلام|السلام عليكم|سلام عليكم|as?salam(?:u|o)?[ -]?alai?kum|salam)"
+_HOW = (r"(?:how are (?:you|u)|how(?:'s| is) it going|كيف (?:ال)?حال(?:ك|كم)?|كيفك|كيفكم|شلونك|شلونكم|شخبارك"
+        r"|[إا]زيك|[إا]زيكم|عامل [إا]يه|عاملة [إا]يه|[أا]خبارك(?: [إا]يه)?)")
+_HELLO = (r"(?:hi|hello|hey|good (?:morning|afternoon|evening)|مرحبا|مرحباً|أهلا|اهلا|أهلاً|اهلاً|هلا"
+          r"|صباح الخير|مساء الخير)")
+_GREETING = re.compile(rf"^\W*(?:(?:{_SALAM}|{_HOW}|{_HELLO})\b)", re.IGNORECASE)
+_SAYS_SALAM = re.compile(rf"^\W*{_SALAM}\b", re.IGNORECASE)
+_HOW_ARE_YOU = re.compile(rf"\b{_HOW}\b", re.IGNORECASE)
+# Nothing but greetings: the model is not called, so the reply is immediate and always the same
+# (owner's test, 2026-12-24: "كيف الحال" was refused as off topic after 105 s).
+_GREETING_ONLY = re.compile(
+    rf"^\W*(?:{_SALAM}|{_HOW}|{_HELLO})(?:\W+(?:{_SALAM}|{_HOW}|{_HELLO}"
+    r"|there|today|everyone|اليوم|والله|وسهلا|وسهلاً|بك|بكم|ورحمة الله|وبركاته|ورحمة الله وبركاته))*\W*$",
     re.IGNORECASE,
 )
-_HOW_ARE_YOU = re.compile(r"how are you|كيف حالك|كيفك|شلونك|إزيك|ازيك|عامل ايه|عامل إيه", re.IGNORECASE)
 GREETING_REPLY: dict[str, dict[Language, str]] = {
     "hello": {"en": "Hello, and welcome!", "ar": "أهلاً وسهلاً بك!"},
     "how_are_you": {"en": "I'm fine, thank you for asking!", "ar": "بخير، شكراً لسؤالك!"},
+    "salam": {"en": "Wa alaikum assalam, and welcome!", "ar": "وعليكم السلام، أهلاً بك!"},
 }
 
 # A message that is ONLY thanks. The model labeled "thanks" out of scope after a recommendation
@@ -268,7 +279,15 @@ def greeting_line(message: str, language: Language) -> str:
         return THANKS_REPLY[language]
     if not _GREETING.search(message):
         return ""
-    return GREETING_REPLY["how_are_you" if _HOW_ARE_YOU.search(message) else "hello"][language]
+    kinds = ["salam"] if _SAYS_SALAM.search(message) else []
+    if _HOW_ARE_YOU.search(message):
+        kinds.append("how_are_you")
+    return " ".join(GREETING_REPLY[kind][language] for kind in kinds or ["hello"])
+
+
+def greeting_only(message: str) -> bool:
+    return bool(_GREETING_ONLY.search(message))
+
 
 # Phrases are a best effort; the reliable control is a "New chat" button in the chat window (Phase 6).
 _RESTART = re.compile(
@@ -374,6 +393,7 @@ class Turn:
     understood: Requirements | None = None   # what extraction read from THIS message alone
     above_budget: bool = False               # show the most affordable suitable products above the budget
     screen_size: str | None = None           # small, medium or large, read by code (rules.screen_size)
+    question: str | None = None              # a question about the shown products (questions.py answers it)
 
 
 @dataclass
@@ -382,12 +402,15 @@ class Conversation:
     requirements: Requirements = field(default_factory=empty_requirements)
     language: Language = "en"
     asked: set[str] = field(default_factory=set)
+    pending: tuple[Item, ...] = ()      # items in the last question, while it waits for an answer
+    budget_closed: bool = False         # budget asked twice, or the customer has no preference
     rounds: int = 0
     last_question: str | None = None
     last_recommended: Requirements | None = None   # requirements behind the last recommendation
     # Set by the caller after the search (record_result), for follow-up questions.
     last_status: str | None = None
     last_top: dict | None = None    # name, fit, why and language of the best match shown
+    last_shown: RecommendationResult | None = None   # the products on the screen, for questions about them
     vague_work: bool = False        # "for my work" with nothing more specific, read as office
     screen: str | None = None       # screen size asked for (small, medium, large)
     last_screen: str | None = None  # screen size behind the last recommendation
@@ -396,13 +419,15 @@ class Conversation:
     def reset(self) -> None:
         self.requirements = empty_requirements(self.language)
         self.asked, self.rounds, self.last_question, self.last_recommended = set(), 0, None, None
-        self.last_status, self.last_top = None, None
+        self.last_status, self.last_top, self.last_shown = None, None, None
+        self.pending, self.budget_closed = (), False
         self.vague_work, self.office_note_shown = False, False
         self.screen, self.last_screen = None, None
 
-    def record_result(self, status: str, top: dict | None) -> None:
-        """What the customer was shown: the search status and the best match (name, fit, why)."""
-        self.last_status, self.last_top = status, top
+    def record_result(self, status: str, top: dict | None, shown: RecommendationResult | None = None) -> None:
+        """What the customer was shown: the search status, the best match (name, fit, why) and the
+        products themselves."""
+        self.last_status, self.last_top, self.last_shown = status, top, shown
 
     def handle(self, message: str) -> Turn:
         self._notices: list[str] = []
@@ -412,6 +437,9 @@ class Conversation:
         first = [greeting_line(message, turn.language), *(NOTICES[n][turn.language] for n in self._notices)]
         lines = [line for line in [*first, turn.text] if line]
         return replace(turn, text="\n".join(lines))
+
+    def _question(self, items: tuple[Item, ...]) -> str:
+        return "\n".join(QUESTIONS[item][self.language] for item in items)
 
     def _respond(self, message: str) -> Turn:
         original = message
@@ -432,8 +460,14 @@ class Conversation:
         if price_claim:
             self._notices.append("prices_fixed")
 
-        if (self.last_top and _WHICH_ONE.search(message) and len(message) <= MAX_WHICH_ONE_CHARS
-                and not price_claim):
+        which_one = bool(self.last_top and _WHICH_ONE.search(message) and len(message) <= MAX_WHICH_ONE_CHARS)
+        if (self.last_shown is not None and self.last_question is None and not removed and not price_claim
+                and not _SUPPORT.search(message) and not _BUY_INTENT.search(message)
+                and is_product_question(message, [r.product for r in self.last_shown.items])
+                and (asks_for_reasons(message) or not which_one)):
+            # The caller answers it (questions.answer_question); what the customer needs is unchanged.
+            return Turn("answer", self.language, "", (), self.requirements, (), restarted, question=message)
+        if which_one and not price_claim:
             # Answered from the ranking, with no model call.
             top = self.last_top
             text = PICK[self.language].format(name=top["name"], fit=top["fit"])
@@ -446,8 +480,15 @@ class Conversation:
         wants_above = bool(self.last_status in _DEAD_END and self.last_recommended is not None
                            and self.requirements.budget_amount is not None and _ABOVE_BUDGET.search(message))
 
-        # Nothing to extract from "thanks", so the model is not called (saves about 16 s).
-        extracted = None if thanks_only(message) else self.extractor(message, self.last_question)
+        if greeting_only(message) and self.last_question:
+            # A greeting does not answer the question: repeat it, without using up a round.
+            return Turn("ask", self.language, self._question(self.pending), self.pending,
+                        self.requirements.model_copy(update={"missing_info": missing_items(self.requirements)}),
+                        (), restarted)
+
+        # Nothing to extract from thanks or a greeting, so the model is not called (saves about 16 s).
+        nothing_to_read = thanks_only(message) or greeting_only(message)
+        extracted = None if nothing_to_read else self.extractor(message, self.last_question)
         if extracted is not None:
             update = {"brand_preferences": canonical_brands(extracted.brand_preferences)}
             if price_claim and not _BUDGET_WORD.search(message):
@@ -481,15 +522,24 @@ class Conversation:
 
         missing = missing_items(self.requirements)
         to_ask = [item for item in missing if item not in self.asked][:MAX_ITEMS_PER_MESSAGE]
+        if "budget" in self.pending and _NO_PREFERENCE.search(message):
+            self.budget_closed = True
+        if (to_ask == ["form_factor"] and "budget" in missing and "budget" in self.pending
+                and "use_case_details" not in missing and not self.budget_closed):
+            # The customer answered the use and skipped the budget: ask once more, together with
+            # the next question, so it costs no extra round (owner's decision, 2026-12-24).
+            to_ask = ["budget", "form_factor"]
+            self.budget_closed = True
         if to_ask and self.rounds < MAX_ROUNDS:
             self.rounds += 1
             self.asked.update(to_ask)
-            self.last_question = "\n".join(QUESTIONS[item][self.language] for item in to_ask)
+            self.pending = tuple(to_ask)
+            self.last_question = self._question(self.pending)
             return Turn("ask", self.language, self.last_question, tuple(to_ask),
                         self.requirements.model_copy(update={"missing_info": missing}), (), restarted,
                         extracted)
 
-        self.last_question = None
+        self.last_question, self.pending = None, ()
         if wants_above and self.last_recommended is not None and self.screen == self.last_screen and (
             self.requirements.model_dump(exclude=_IGNORED_FOR_CHANGES)
             == self.last_recommended.model_dump(exclude=_IGNORED_FOR_CHANGES)
@@ -503,7 +553,7 @@ class Conversation:
             return Turn("no_change", self.language, NO_CHANGE[self.language], (),
                         self.requirements, (), restarted, extracted)
 
-        assumed = tuple(missing)    # everything still missing was asked once and left unanswered
+        assumed = tuple(missing)    # everything still missing was asked and left unanswered
         self.last_recommended, self.last_screen = self.requirements, self.screen
         text = "\n".join(ASSUMPTIONS[item][self.language] for item in assumed)
         if (self.vague_work and not self.office_note_shown

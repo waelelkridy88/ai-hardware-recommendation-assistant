@@ -92,3 +92,4 @@ button { font: inherit; cursor: pointer; }
 .chat-footer { margin: 0; padding: 0 0.8rem 0.5rem; font-size: 0.72rem; color: var(--muted); }
 
 :focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
+.ask-me { font-size: 0.85rem; color: var(--muted); margin: 0.4rem 0 0; }

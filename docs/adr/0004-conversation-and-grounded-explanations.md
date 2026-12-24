@@ -25,7 +25,7 @@ each recommendation. Constraints:
   value never erases one. The latest message decides the reply language; a message without
   letters ("5000") keeps the previous one.
 - **What to ask is decided by code**, from fixed Arabic and English templates. Each item is asked
-  at most once; an unanswered item becomes a stated assumption, never an invented value (no
+  at most once, except the budget (see the update of 2026-12-24); an unanswered item becomes a stated assumption, never an invented value (no
   default budget: "no budget" means no price limit, and the reply says so).
 - Language-dependent intent is handled by small, tested phrase rules, because the model was
   inconsistent on them:
@@ -132,8 +132,21 @@ note as before. Products 2 and 3 keep the shorter template.
 
 **Consequences.**
 - The recommendation is complete when the cards appear; there is no second wait.
-- No free model text reaches the customer any more, so there is nothing to inject into it.
+- No model text is part of a recommendation, so there is nothing to inject into it.
 - The wording is less varied: two customers with the same use and product read the same text.
 - A new use case needs its sentences in both languages; the file is checked at start-up.
+- The model's part in explaining is answering the customer's questions about the products (ADR-0007).
 - The model prompts and their validator stay in the code for comparison, for example on a machine
   with a GPU or with a larger model.
+
+## Update 2026-12-24: greetings without the model, and a skipped budget
+
+From the owner's own chat. "كيف الحال" was refused as off topic after 105 s, and a customer who
+answered only the use was never asked for the budget again.
+
+- A message that is **only** a greeting is answered by code, with no model call. While a question is
+  waiting, the question is repeated and no round is used. A greeting with a request still goes to
+  the model.
+- When the customer answers the use but skips the budget, the budget is asked **once more**, together
+  with the device type. There is no extra message, and still at most two rounds. A customer who says
+  "I don't know" is not asked again.

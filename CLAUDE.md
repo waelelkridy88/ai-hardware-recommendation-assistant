@@ -162,7 +162,7 @@ This document contains important architectural principles, technical recommendat
    - Consider fine-tuning only when justified by evaluation results.
 
 2. **Separation of Responsibilities**
-   - Use the LLM for conversational interactions, understanding customer requirements, and extracting structured information.
+   - Use the LLM for conversational interactions, understanding customer requirements, extracting structured information, and answering questions about the shown products from facts written by code (ADR-0007).
    - Recommendation explanations are written by code from reviewed sentences (`config/benefits.yaml`) and database values. Changed on 2026-12-23 after measurement: model explanations were generic, contradictory, or promised performance the catalog cannot support (ADR-0004, update).
    - Use backend business logic for product filtering, hardware suitability validation, budget constraints, and recommendation rules.
    - The product database must remain the single source of truth for product names, specifications, prices, and availability.

@@ -262,7 +262,7 @@ def test_greeting_does_not_reach_the_extraction_context():
     c, fake = chat({})
     c.handle("hello")
     c.handle("4000")
-    assert not fake.contexts[1].startswith(GREETING_REPLY["hello"]["en"])
+    assert not fake.contexts[0].startswith(GREETING_REPLY["hello"]["en"])
 
 
 def test_greeting_with_a_full_request_recommends_with_a_friendly_line():
@@ -633,3 +633,48 @@ def test_stated_uses_do_not_add_to_what_the_model_read():
     c, _ = chat({"laptop for work, mostly coding, 5000": req(use_cases=["programming"], budget_amount=5000,
                                                             budget_currency="AED", form_factor="laptop")})
     assert c.handle("laptop for work, mostly coding, 5000").requirements.use_cases == ["programming"]
+
+
+# Owner's chat of 2026-12-24
+
+@pytest.mark.parametrize("message, kinds", [
+    ("كيف الحال", ["how_are_you"]), ("كيف الحال؟", ["how_are_you"]), ("السلام عليكم", ["salam"]),
+    ("السلام عليكم ورحمة الله وبركاته", ["salam"]), ("السلام عليكم، كيف حالك اليوم؟", ["salam", "how_are_you"]),
+    ("Hi there!", ["hello"]), ("hello, how are you?", ["how_are_you"]), ("اخبارك ايه", ["how_are_you"]),
+])
+def test_a_greeting_alone_is_answered_without_the_model(message, kinds):
+    c, fake = chat({})
+    turn = c.handle(message)
+    assert fake.contexts == [] and turn.action == "ask" and turn.asked == ("use_case_details", "budget")
+    assert turn.text.split("\n")[0] == " ".join(GREETING_REPLY[k][turn.language] for k in kinds)
+
+
+@pytest.mark.parametrize("message", ["السلام عليكم عاوز لابتوب", "hi, gaming laptop", "hello 4000", "كيف حال البطارية؟",
+                                     "hey, where is my order?", "how are you different from ChatGPT?"])
+def test_a_greeting_with_more_text_still_reaches_the_model(message):
+    c, fake = chat({})
+    c.handle(message)
+    assert len(fake.contexts) == 1
+
+
+def test_a_second_greeting_repeats_the_question_and_uses_no_round():
+    c, _ = chat({})
+    c.handle("كيف الحال")
+    turn = c.handle("السلام عليكم")
+    assert turn.asked == ("use_case_details", "budget") and c.rounds == 1
+
+
+def test_a_skipped_budget_is_asked_once_more_with_the_device_type():
+    c, _ = chat({"for my son in grade 5": req(use_cases=["study"]), "laptop": req(form_factor="laptop")})
+    c.handle("hi")
+    turn = c.handle("for my son in grade 5")
+    assert turn.asked == ("budget", "form_factor")
+    turn = c.handle("laptop")
+    assert turn.action == "recommend" and turn.assumptions == ("budget",) and c.rounds == MAX_ROUNDS
+
+
+def test_a_customer_without_a_budget_is_not_asked_again():
+    message = "for studying, I don't know the budget"
+    c, _ = chat({message: req(use_cases=["study"])})
+    c.handle("hi")
+    assert c.handle(message).asked == ("form_factor",)

@@ -7,22 +7,19 @@ from decimal import Decimal
 import pytest
 
 from hw_assistant.benefits import MAX_BENEFITS, benefit_sentences, default_benefits, load_benefits, true_parts
-from hw_assistant.explanation import LIGHT_KG, benefits_why, explain, praises_a_weak_spec
+from hw_assistant.explanation import LIGHT_KG, benefits_why, explain, praises_a_weak_spec, promises
 from hw_assistant.service import Pipeline
 from test_api import GAMING_5000, Fakes, client, events, new
-from test_explanation import GAMING, MAKES, RESULT, product, rec
+from test_explanation import GAMING, MAKES, FakeModel, RESULT, product, rec
 
 ALL_PARTS = {"cpu": "Intel Core i7-13700H", "gpu": "NVIDIA GeForce RTX 4060", "ram": "16",
              "storage": "1 TB SSD", "weight": "1.2", "screen": "15.6"}
-# Promises the catalog cannot support, and comparisons.
-PROMISES = re.compile(r"\b(smooth\w*|fast\w*|quick\w*|powerful|perfect\w*|ideal\w*|best|better|always|any game)\b"
-                      r"|سلاس|بسرعة|أسرع|مثالي|أفضل|دون توقف|قوي", re.IGNORECASE)
 
 
 def test_no_sentence_promises_performance():
     for use, items in default_benefits().items():
         for b in items:
-            assert not PROMISES.search(b.en) and not PROMISES.search(b.ar), (use, b)
+            assert promises(b.en) is None and promises(b.ar) is None, (use, b)
 
 
 def test_file_errors_are_found_at_start_up(tmp_path):
@@ -96,3 +93,28 @@ def test_the_benefit_text_is_in_the_chat_log(tmp_path):
     list(store.chat(store.new(), "gaming laptop 5000"))
     [explained] = records(tmp_path)[0]["explanations"]
     assert explained["source"] == "benefits" and "RTX 4060" in explained["why"]
+
+
+# --- Prompt v4: the model words the reviewed sentences ----------------------------------------
+
+def _v4(text, language="en"):
+    fake = FakeModel({1: text})
+    top = explain(RESULT, ["gaming"], language, MAKES, ask=fake, version="v4-from-benefits").items[0]
+    return top, fake.requests[0]
+
+
+def test_v4_gives_the_model_the_reviewed_sentences_and_shows_its_text():
+    top, request = _v4("For gaming, the RTX 4060 draws the game, and 16 GB RAM keeps your voice chat open too.")
+    assert top.source == "llm" and "RTX 4060" in request["reasons"][0]
+
+
+@pytest.mark.parametrize("text, language, reason", [
+    ("The RTX 4060 runs games smoothly with 16 GB RAM.", "en", "promises"),
+    ("كرت RTX 4060 يشغل الألعاب بسلاسة مع ذاكرة 16 GB.", "ar", "promises"),
+    ("With 64 GB RAM your games stay open.", "en", "numbers"),
+    ("A nice laptop for your games.", "en", "names no product fact"),
+])
+def test_v4_shows_the_reviewed_sentences_when_a_check_fails(text, language, reason):
+    top, _ = _v4(text, language)
+    assert top.source == "benefits" and reason in top.rejected_because
+    assert top.why == benefits_why(top.recommendation, ["gaming"], language, GAMING.recommended)

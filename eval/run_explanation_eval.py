@@ -34,7 +34,7 @@ from pathlib import Path
 from hw_assistant.catalog import connect
 from hw_assistant.conversation import empty_requirements
 from hw_assistant.explanation import (
-    BENEFITS_VERSION, PROMPTS, catalog_makes, explain, limitation_note, names_a_fact, praises_a_weak_spec,
+    BENEFITS_VERSION, PROMPTS, catalog_makes, explain, limitation_note, names_a_fact, praises_a_weak_spec, promises,
 )
 from hw_assistant.ranking import recommend
 
@@ -93,10 +93,12 @@ def main() -> None:
                     "rejected_because": x.rejected_because, "error": explained.error,
                     "seconds": round(explained.seconds, 1), "limit_words": bool(limit_hits), "why": x.why,
                     "names_fact": names_a_fact(model_text, x.recommendation.product),
+                    "promise": promises(model_text),
                     "weak_praised": praises_a_weak_spec(model_text, x.recommendation),
                 })
                 flag = (" LIMIT-WORDS" if limit_hits else "") + (
-                    f" WEAK:{rows[-1]['weak_praised']}" if rows[-1]["weak_praised"] else "")
+                    f" WEAK:{rows[-1]['weak_praised']}" if rows[-1]["weak_praised"] else "") + (
+                    f" PROMISE:{rows[-1]['promise']}" if rows[-1]["promise"] else "")
                 print(f"[{language}] {title} | {x.recommendation.product.name} | {explained.seconds:.1f}s "
                       f"| {x.source}{': ' + x.rejected_because if x.rejected_because else ''}{flag}\n     {x.why}")
 
@@ -109,6 +111,7 @@ def main() -> None:
         print(f"{version}: model text used {used}/{len(mine)} | limit words in model text {limits}/{used} "
               f"| names a fact {sum(r['names_fact'] for r in mine)}/{len(mine)} "
               f"| weak spec praised {sum(bool(r['weak_praised']) for r in mine)}/{len(mine)} "
+              f"| unsupported promise {sum(bool(r['promise']) for r in mine)}/{len(mine)} "
               f"| avg {sum(times) / len(times):.1f}s, max {max(times):.1f}s")
 
     RESULTS.mkdir(exist_ok=True)
