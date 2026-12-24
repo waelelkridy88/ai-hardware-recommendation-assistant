@@ -53,10 +53,11 @@ flowchart TD
 | Component | Choice | License |
 |---|---|---|
 | LLM runtime | [Ollama](https://ollama.com) (native on Windows) | MIT |
-| Candidate models | Qwen3 4B Instruct 2507, Qwen2.5 1.5B | Apache 2.0 |
+| Model | Qwen3 4B Instruct 2507, 4-bit (chosen over Qwen2.5 1.5B) | Apache 2.0 |
 | Language and tooling | Python 3.12, [uv](https://docs.astral.sh/uv/) | PSF, MIT / Apache 2.0 |
 | Structured output and validation | Pydantic | MIT |
-| Product database (planned) | PostgreSQL in Docker Compose | PostgreSQL License |
+| Product database | PostgreSQL 17 (native on Windows) | PostgreSQL License |
+| Chat API and page | FastAPI, uvicorn, plain HTML and JavaScript | MIT, BSD |
 
 ## Project status
 
@@ -71,13 +72,25 @@ flowchart TD
 | 6. Chat interface | API, staged answers, mock store page with an Arabic (RTL) and English chat widget | Done |
 | 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | In progress: [scorecard](docs/phase-7-evaluation/scorecard.md) done, user tests open |
 
-No quality numbers are claimed until they are measured against the evaluation set.
+## Results
 
-Phase 1 result (requirement extraction only, `qwen3:4b-instruct-2507-q4_K_M`, prompt `v4-hybrid`): 29 of 32 main scenarios and 11 of 12 hold-out scenarios fully correct, about 24 seconds per extraction on the CPU. See [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md) and [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md).
+Measured on 2026-12-24 with the real local model on the development laptop, one run each. The [scorecard](docs/phase-7-evaluation/scorecard.md) has every target, the known problems and how to repeat the runs.
 
-Phase 5 result (full conversations, real model end to end, `eval/conversations.yaml`): 13 of 13 conversations (39 messages) fully correct, 100% reply-language consistency, and all 67 recommended products matched the database (price, stock, budget rule), in one run. A recommendation takes about 30 seconds on the CPU (19 s extraction, 11 s explanation), so the 10-second first-words target needs streaming in Phase 6. See [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md).
+| Target from the problem brief | Result | |
+|---|---|---|
+| Relevant recommendations, at least 85% | 73 of 73 products fit what the customer asked for | Met |
+| Real products with the right price and stock, 100% | 97 of 97 products | Met |
+| Reply in the customer's language, 100% | 57 of 57 messages | Met |
+| Conversations fully correct, at least 90% | 21 of 21 | Met |
+| First words within 10 s | 15.8 s on average | **Not met** on a CPU-only laptop |
 
-Phase 6 result (chat in the store page, extraction prompt `v5-compact`, one run): 13 of 13 conversations still fully correct, with the first real words after 16.3 seconds on average (25.3 at most) and the complete recommendation after 27.8 seconds. The 10-second target is not met on this CPU-only machine; the brief now records a target for this hardware. See [ADR-0005](docs/adr/0005-chat-api-staged-events-and-store-widget.md).
+- **Safety and misuse:** 28 of 28 entries pass the automatic checks ([details](docs/phase-7-evaluation/safety-results.md)).
+- **Questions about the shown products:** 22 of 22 answered correctly. Code replaced or declined 4 of the 19 model answers.
+- **Does it need an LLM?** On 12 held-out messages the LLM read 10 correctly and a keyword list 9; on full conversations 21 and 19 of 21. The gap is small, and the keyword list is instant ([comparison](docs/phase-7-evaluation/keyword-baseline.md)).
+
+**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only one real user has tried the assistant so far. More user sessions come next, and conversion is not measured.
+
+How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 21 of 21 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 17.4 now, mostly from compact model output and from explanations written by code.
 
 ## Lessons so far
 
@@ -92,6 +105,8 @@ Phase 6 result (chat in the store page, extraction prompt `v5-compact`, one run)
 - **Measure on the real hardware before deciding.** Explaining three products looked best on paper and took 67–88 seconds on the CPU.
 - **Measure before you optimize.** The suspected cause of slow answers (the prompt cache) was wrong. Ollama's own timings showed the model spending 25 seconds writing indented JSON; asking for one compact line cut extraction by about 28%.
 - **Fast is not only speed.** A typing indicator with a seconds counter, product cards before the explanation, and a model loaded before the first customer changed the experience more than any single optimization.
+- **Test whether the AI is needed, one job at a time.** The model reads customers and answers their questions. It lost the job of explaining the best match: 1 of 30 texts named a real product fact, against 30 of 30 for reviewed sentences filled from the database.
+- **Read the answers, not only the score.** Automatic checks passed an answer that called a 2.31 kg laptop light. Reading found it, and it became a check.
 - **Silent defaults hide failures.** Optional fields in the JSON schema let the model skip the budget, and Pydantic quietly filled in `None`. All fields are now required, even the nullable ones.
 
 ## Repository layout
@@ -107,6 +122,7 @@ db/
 docs/
   phase-0-discovery/      problem brief and sample customer messages
   adr/                    Architecture Decision Records
+  phase-7-evaluation/     scorecard, safety, keyword comparison, explanations, user tests
 eval/
   scenarios.yaml          32 evaluation scenarios with expected extraction results
   holdout.yaml            12 unseen scenarios to check that prompt changes generalize
@@ -114,8 +130,10 @@ eval/
   run_relevance.py        judges recommended products against what the customer asked for
   keyword_baseline.py     extraction with keywords only, to measure what the LLM adds
   run_keyword_baseline.py scores it with the same rules
-  conversations.yaml      13 multi-turn conversations, including the project owner's test sessions
+  conversations.yaml      21 multi-turn conversations, including real test sessions
   run_conversation_eval.py  full conversations with the real model, checked turn by turn
+  safety.yaml               28 attacks and misuse cases
+  run_safety_eval.py        runs them through the real chat API
   run_explanation_eval.py   fixed cases to compare explanation prompt versions
   questions.yaml            questions about the shown products, attacks included
   run_question_eval.py      the model's answers to them, with the real catalog
@@ -127,7 +145,9 @@ src/hw_assistant/
   matching.py             needs to hardware: requirements to catalog search criteria
   ranking.py              search and ranking: best 3 products, with the facts that justify them
   conversation.py         conversation state, clarifying questions, phrase rules (Clarification Rule)
-  explanation.py          grounded explanations: LLM for the top product, validator, templates
+  explanation.py          explanations of the shown products, and the measured model prompts
+  benefits.py             reviewed benefit sentences filled with database values (default)
+  questions.py            questions about the shown products: facts by code, answer by LLM, checks
   service.py              chat service: staged events (reply, product cards, explanation), sessions
   api.py                  HTTP API for the chat widget (FastAPI, server-sent events)
   chatlog.py              chat log for learning and evaluation: one masked JSON line per turn
@@ -137,6 +157,7 @@ scripts/
   try_recommendations.py  hands-on demo: 5 customers through the whole pipeline
   try_conversation.py     hands-on chat: scripted conversations or --interactive
   try_api.py              watch the chat API's events arrive, with their timing
+  review_chat_logs.py     lists chat sessions and marks the turns worth reading
 experiments/              early proofs of concept
 fde_project_recommendations.md   guiding principles for the project
 ```
@@ -176,7 +197,7 @@ See the recommendations for 5 sample customers (add `--with-llm` to extract the 
 uv run scripts/try_recommendations.py
 ```
 
-Chat with the assistant in the terminal (each message takes about 20 seconds for extraction, plus about 13 seconds when it explains a recommendation):
+Chat with the assistant in the terminal (each message takes about 16 seconds):
 
 ```powershell
 uv run scripts/try_conversation.py --interactive
@@ -194,11 +215,12 @@ uv run scripts/try_api.py --interactive
 
 Each chat turn is saved to `logs/chats/chats-YYYY-MM-DD.jsonl` (not committed): the masked message, what was understood and shown, and the stage timings. Emails and long numbers are masked, and files older than 30 days are deleted. Set `CHAT_LOG_ENABLED=0` to turn it off; `CHAT_LOG_DIR` and `CHAT_LOG_RETENTION_DAYS` change the folder and the period. See [ADR-0006](docs/adr/0006-chat-logging-for-learning-and-evaluation.md).
 
-Evaluate full conversations and compare explanation prompts (about 20 minutes and 5 minutes):
+Evaluate full conversations, safety and product questions (about 15, 10 and 5 minutes; run them one after another, because they share one model):
 
 ```powershell
 uv run eval/run_conversation_eval.py
-uv run eval/run_explanation_eval.py
+uv run eval/run_safety_eval.py
+uv run eval/run_question_eval.py
 ```
 
 ## Documents
@@ -208,9 +230,11 @@ uv run eval/run_explanation_eval.py
 - [ADR-0001](docs/adr/0001-local-llm-runtime-on-cpu-only-laptop.md): local LLM runtime on a CPU-only laptop
 - [ADR-0002](docs/adr/0002-hybrid-extraction-llm-plus-rules.md): hybrid extraction, LLM fields plus deterministic rules
 - [ADR-0003](docs/adr/0003-catalog-database-native-postgresql.md): catalog database on native PostgreSQL 17
-- [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md): conversation logic in code, grounded explanations for the top product
+- [ADR-0004](docs/adr/0004-conversation-and-grounded-explanations.md): conversation logic in code, explanations from reviewed sentences
 - [ADR-0005](docs/adr/0005-chat-api-staged-events-and-store-widget.md): chat API with staged events, store-page chat widget, compact extraction output
 - [ADR-0006](docs/adr/0006-chat-logging-for-learning-and-evaluation.md): chat logging for learning and evaluation, with masking and 30-day retention
+- [ADR-0007](docs/adr/0007-llm-answers-questions-about-the-products.md): the LLM answers questions about the products, from facts written by code
+- [Scorecard](docs/phase-7-evaluation/scorecard.md): every target of the brief against measured results
 - [Project recommendations](fde_project_recommendations.md): architecture principles and constraints
 
 ## Copyright
