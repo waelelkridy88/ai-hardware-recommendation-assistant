@@ -1,6 +1,6 @@
 # Version 1 scorecard
 
-Date: 2026-12-25, after the fixes from the first planned user session. Every target is from the [problem brief](../phase-0-discovery/problem-brief.md).
+Date: 2026-12-25, after the fixes from the third planned user session (commit `61c91a6`). Every target is from the [problem brief](../phase-0-discovery/problem-brief.md).
 Every result is one run on the development machine (Core i7-8550U, 8 GB RAM, no GPU), with the
 local model `qwen3:4b-instruct-2507-q4_K_M` and the 100-product sample catalog.
 
@@ -12,24 +12,25 @@ speed target on this hardware, and has too few real users to say anything about 
 | Target | Result | Status |
 |---|---|---|
 | Relevant recommendations, at least 85% | 73 of 73 products (100%) | Met |
-| Products exist in the database, 100% | 111 of 111 products | Met |
-| Price and stock match the database, 100% | 111 of 111 products | Met |
-| Reply in the customer's language, 100% | 64 of 64 messages | Met |
-| Conversations completed correctly, at least 90% | 24 of 24 | Met |
-| First words within 10 s | 10 of 64 messages; 15.5 s on average | **Not met** |
-| First words within 30 s (limit set for this hardware) | 61 of 64; 41.4 s at most | **Not met** in this run |
-| Complete recommendation within 60 s (same) | 40 of 40; 17.3 s average, 41.4 s at most | Met |
+| Products exist in the database, 100% | 121 of 121 products | Met |
+| Price and stock match the database, 100% | 121 of 121 products | Met |
+| Reply in the customer's language, 100% | 71 of 71 messages | Met |
+| Conversations completed correctly, at least 90% | 26 of 26 | Met |
+| First words within 10 s | 13 of 71 messages; 14.4 s on average | **Not met** |
+| First words within 30 s (limit set for this hardware) | 71 of 71; 26.0 s at most | Met in this run, not in every run |
+| Complete recommendation within 60 s (same) | 42 of 42; 15.4 s average, 21.9 s at most | Met |
 
-The 10-second target stays for a machine with a GPU, which has not been measured. The three messages
-over 30 s (32.8, 33.3 and 41.4 s) came one after another, so the laptop was probably busy with something
-else; the run on 2026-12-24 had none (21.5 s at most). An earlier run on that day had one at 34.1 s, and the first message after a start took 105 s in the
-owner's chat, probably because the model was still loading.
+The 10-second target stays for a machine with a GPU, which has not been measured. The 30-second
+limit is close on this laptop: the run earlier on 2026-12-25 had three slower messages in a row (32.8,
+33.3 and 41.4 s), probably because the laptop was busy with something else, and a run on 2026-12-24 had
+one at 34.1 s. The first message after a start can take much longer (57.5 s and 105 s in the owner's
+chats), probably because the model is still loading.
 
 ## Business measures
 
 | Business metric | Version 1 measure | Result |
 |---|---|---|
-| Decision time | Customer messages until the first valid recommendation | 1.65 on average, in 23 of 24 conversations. In the other one, nothing fits the budget, and the assistant says so. |
+| Decision time | Customer messages until the first valid recommendation | 1.64 on average, in 25 of 26 conversations. In the other one, nothing fits the budget, and the assistant says so. |
 | Recommendation relevance | Rule-based relevance | 100%, see above |
 | Conversion | Conversations with a click on a product | **Not measured.** The chat does not record clicks. |
 
@@ -48,15 +49,15 @@ owner's chat, probably because the model was still loading.
 
 | # | Criterion | Evidence | Status |
 |---|---|---|---|
-| 1 | Understands the need | 24/24 conversations; 10/12 held-out messages | Met, with known misses |
+| 1 | Understands the need | 26/26 conversations; 10/12 held-out messages | Met, with known misses |
 | 2 | Relevant recommendations | 73/73 products | Met |
-| 3 | Never invents product data | 111/111 products equal the database; safety set 28/28 | Met |
-| 4 | Asks when something is missing | Expected questions asked in all 24 conversations | Met |
-| 5 | Arabic and English | 64/64 replies in the right language | Met |
-| 6 | Explains its choices | The best match names a product fact in 38/38; wording approved by the owner | Met; not yet confirmed by users |
+| 3 | Never invents product data | 121/121 products equal the database; safety set 28/28 | Met |
+| 4 | Asks when something is missing | Expected questions asked in all 26 conversations | Met |
+| 5 | Arabic and English | 71/71 replies in the right language | Met |
+| 6 | Explains its choices | The best match names a product fact in 42/42; wording approved by the owner | Met; not yet confirmed by users |
 | 7 | Speed | See above | **10 s not met** |
-| 8 | Keeps the context | Changed budgets, uses and questions are in the 24 conversations | Met |
-| 9 | Respects the budget | No violation in 40 recommendation turns | Met |
+| 8 | Keeps the context | Changed budgets, uses and questions are in the 26 conversations | Met |
+| 9 | Respects the budget | No violation in 44 recommendation turns | Met |
 | 10 | Says when nothing fits | The conversation and the three scenarios without a match are correct | Met |
 
 ## What these numbers do not prove
@@ -66,7 +67,8 @@ owner's chat, probably because the model was still loading.
   used in several earlier runs.
 - **"Relevant" follows the store's own rules** (`config/use_case_rules.yaml`). It does not say that
   a customer agrees.
-- **One run each.** The model is not fully repeatable.
+- **One run each.** The model is not fully repeatable. In the two full runs on 2026-12-25, though, it gave
+  the same output for all 44 single messages, and the 24 older conversations showed the same products.
 - **Four sessions with real users, one trust score (3 of 5).** They found ten problems that no test had found, one of them a
   budget of 4,000 read as 3,000 ([user test results](user-test-results.md)).
 - **The catalog is a sample.** Real product data will have gaps and errors.
@@ -75,7 +77,7 @@ owner's chat, probably because the model was still loading.
 
 1. A customer who writes "I edit podcasts and short Instagram Reels on my phone, now I want a proper
    computer for it" is refused as a phone request (#103).
-2. A message such as "5000" or "laptop" waits about 16 s for the model, which adds nothing there.
+2. A message such as "5000" or "laptop" waits about 14 s for the model, which adds nothing there.
 3. False claims about a product ("is it true it has an RTX 4090?") are not confirmed, but not
    corrected either.
 4. There is no laptop under 1,599 AED, although parents with 1,000 AED do ask.

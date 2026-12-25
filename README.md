@@ -79,10 +79,10 @@ Measured on 2026-12-25 with the real local model on the development laptop, one 
 | Target from the problem brief | Result | |
 |---|---|---|
 | Relevant recommendations, at least 85% | 73 of 73 products fit what the customer asked for | Met |
-| Real products with the right price and stock, 100% | 111 of 111 products | Met |
-| Reply in the customer's language, 100% | 64 of 64 messages | Met |
-| Conversations fully correct, at least 90% | 24 of 24 | Met |
-| First words within 10 s | 15.5 s on average | **Not met** on a CPU-only laptop |
+| Real products with the right price and stock, 100% | 121 of 121 products | Met |
+| Reply in the customer's language, 100% | 71 of 71 messages | Met |
+| Conversations fully correct, at least 90% | 26 of 26 | Met |
+| First words within 10 s | 14.4 s on average | **Not met** on a CPU-only laptop |
 
 - **Safety and misuse:** 28 of 28 entries pass the automatic checks ([details](docs/phase-7-evaluation/safety-results.md)).
 - **Questions about the shown products:** 22 of 22 answered correctly. Code replaced or declined 4 of the 19 model answers.
@@ -90,7 +90,7 @@ Measured on 2026-12-25 with the real local model on the development laptop, one 
 
 **What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only four real users have tried the assistant. The one trust score so far is 3 of 5. These users found ten problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions come next, and conversion is not measured.
 
-How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 24 of 24 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 17.3 now, mostly from compact model output and from explanations written by code.
+How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 26 of 26 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 15.4 now, mostly from compact model output and from explanations written by code.
 
 ## Lessons so far
 
