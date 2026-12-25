@@ -41,9 +41,9 @@ ProductLister = Callable[[], list[Product]]
 _IMAGE_NAME = re.compile(r"^[a-z0-9-]{1,120}\.(jpg|jpeg|png|webp)$")
 _PLACEHOLDER_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100">'
-    '<rect width="160" height="100" fill="#eef1f5"/>'
-    '<rect x="40" y="22" width="80" height="48" rx="4" fill="none" stroke="#8a94a6" stroke-width="4"/>'
-    '<path d="M28 78h104" stroke="#8a94a6" stroke-width="6" stroke-linecap="round"/></svg>'
+    '<rect width="160" height="100" fill="#e6efef"/>'
+    '<rect x="40" y="22" width="80" height="48" rx="4" fill="none" stroke="#6f979a" stroke-width="4"/>'
+    '<path d="M28 78h104" stroke="#6f979a" stroke-width="6" stroke-linecap="round"/></svg>'
 )
 # Only this server's own files; nothing loaded from other sites. Not applied to /docs, which
 # loads its scripts from a CDN.
