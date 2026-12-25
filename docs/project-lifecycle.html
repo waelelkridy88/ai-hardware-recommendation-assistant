@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>How the AI Hardware Advisor was built: the project lifecycle</title>
+<meta name="author" content="Wael Elkridy">
+<style>
+@page { size: A4; margin: 15mm 17mm 16mm;
+  @bottom-left { content: "AI Hardware Advisor: project lifecycle"; font: 8pt "Segoe UI", sans-serif; color: #55696d; }
+  @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "Segoe UI", sans-serif; color: #55696d; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 9.9pt/1.45 "Segoe UI", Arial, sans-serif; color: #223a40; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1 { font-size: 22pt; line-height: 1.15; margin: 0 0 3mm; color: #fff; }
+h2 { font-size: 16pt; line-height: 1.25; color: #19363d; margin: 5.5mm 0 1.8mm; padding-top: 2.2mm; border-top: 1.5pt solid #ec9066; break-after: avoid; }
+h3 { font-size: 11.5pt; color: #2a565c; margin: 5mm 0 1.5mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; } li { margin-bottom: 1mm; }
+.top { background: linear-gradient(200deg, #2f6067, #1d3d44); color: #e3efee; border-radius: 4mm; padding: 9mm 9mm 7mm; border-bottom: 2pt solid #ec9066; }
+.top p { margin: 0 0 1.5mm; } .top .by { font-size: 9pt; color: #c4e0de; margin-top: 4mm; }
+table { width: 100%; border-collapse: collapse; font-size: 8.8pt; line-height: 1.36; margin: 1.5mm 0 3.2mm; }
+th { text-align: left; background: #2a565c; color: #fff; font-weight: 600; padding: 1.35mm 2mm; }
+td { padding: 1.35mm 2mm; border-bottom: .5pt solid #cfdcdd; vertical-align: top; }
+table { break-inside: avoid; } table.long { break-inside: auto; } .lead { break-after: avoid; } tr { break-inside: avoid; } thead { display: table-header-group; }
+td b { color: #19363d; } .n { white-space: nowrap; }
+.box { background: #eef5f4; border-radius: 2mm; padding: 3.5mm 4.5mm; margin: 3mm 0 4mm; break-inside: avoid; } .box p:last-child { margin: 0; }
+.keep { color: #1b6148; font-weight: 600; } .drop { color: #93401a; font-weight: 600; }
+figure { margin: 4mm 0 5mm; break-inside: avoid; } figcaption { font-size: 8.8pt; color: #55696d; margin-top: 1.5mm; }
+svg { display: block; width: 100%; } svg text { font-family: "Segoe UI", Arial, sans-serif; }
+code { font: 9pt Consolas, monospace; color: #2a565c; }
+</style></head><body>
+
+<div class="top">
+<h1>How the AI Hardware Advisor was built</h1>
+<p>The project lifecycle, from the customer's problem to the evaluation after every change</p>
+<p class="by">Wael Elkridy · Forward Deployed Engineer training project · Version 1<br>github.com/waelelkridy88/ai-hardware-recommendation-assistant</p>
+</div>
+
+<h2 style="border-top:none">Introduction</h2>
+<p><b>This is a training project for the role of Forward Deployed Engineer (FDE).</b> An FDE works close to a customer: understands the business problem, designs a solution within the customer's limits, connects it to existing systems and data, and proves that it works. I have more than 16 years of experience as a software engineer, and I built this project to practice that role from beginning to end.</p>
+<p>The customer is therefore simulated. There is no real store, and the products are realistic sample data. The rest was done as it would be for a customer: a written problem brief, real limits, recorded decisions, measured results, and sessions with real users. The goal was to learn the whole process, not to sell a product.</p>
+<h3>The project in short</h3>
+<p>The AI Hardware Advisor is a chat assistant inside a simulated UAE electronics store. A customer writes in Arabic or English what the computer is for and how much they can pay. The assistant asks for what is missing, then suggests laptops or desktops from the store's catalog and explains them. It runs on one laptop, with free and open-source software.</p>
+<p class="lead">This document describes how it was built. Three habits shaped the work:</p>
+<ul>
+<li><b>The problem came first.</b> Customers, scope and success targets were written down before a model was chosen.</li>
+<li><b>Every change to the assistant's behavior was tested.</b> Some ideas passed the automatic checks and were still rejected.</li>
+<li><b>Real people had the last word.</b> Four users found ten problems that the project's own tests had missed.</li>
+</ul>
+
+<figure>
+<svg viewBox="0 12 680 144" role="img" aria-label="Lifecycle: problem, solution, tools, build, evaluate, real users, release. Evaluation and users lead back to build.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#55696d"/></marker>
+<marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c96a3e"/></marker></defs>
+<g fill="#2a565c"><rect x="0" y="20" width="84" height="54" rx="7"/><rect x="99" y="20" width="84" height="54" rx="7"/><rect x="198" y="20" width="84" height="54" rx="7"/><rect x="298" y="20" width="84" height="54" rx="7"/><rect x="497" y="20" width="84" height="54" rx="7"/><rect x="596" y="20" width="84" height="54" rx="7"/></g>
+<rect x="397" y="20" width="84" height="54" rx="7" fill="#ec9066"/>
+<g font-size="11.5" font-weight="600" text-anchor="middle" fill="#fff"><text x="42" y="43">1. Get the</text><text x="42" y="59">problem</text><text x="141" y="43">2. Determine</text><text x="141" y="59">the solution</text><text x="240" y="43">3. Choose</text><text x="240" y="59">the tools</text><text x="340" y="43">4. Build</text><text x="340" y="59">in phases</text><text x="539" y="43">6. Watch</text><text x="539" y="59">real users</text><text x="638" y="43">7. Release</text><text x="638" y="59">Version 1</text></g>
+<g font-size="11.5" font-weight="600" text-anchor="middle" fill="#43190b"><text x="439" y="43">5. Evaluate</text><text x="439" y="59">each change</text></g>
+<g stroke="#55696d" stroke-width="1.6" marker-end="url(#a)"><path d="M84 47H97"/><path d="M183 47H196"/><path d="M282 47H296"/><path d="M382 47H395"/><path d="M481 47H495"/><path d="M581 47H594"/></g>
+<g fill="none" stroke="#c96a3e" stroke-width="1.6" marker-end="url(#o)"><path d="M439 74V104H350V77"/><path d="M539 74V134H328V77"/></g>
+<g font-size="10.5" fill="#55696d"><text x="395" y="119" text-anchor="middle">fix or reject</text><text x="433" y="150" text-anchor="middle">a problem found becomes a permanent test</text></g>
+</svg>
+<figcaption>Figure 1. The lifecycle. Steps 4, 5 and 6 repeated many times. The other steps happened mostly once.</figcaption>
+</figure>
+
+<h2 style="break-before:page;border-top:none;margin-top:0">1. Get the problem</h2>
+<p>Many people who buy a computer do not know which processor, graphics card or memory they need. They spend hours comparing, postpone the purchase, or buy the wrong device. For a store, that means abandoned carts, repeated support questions and returns.</p>
+<p class="lead">The first phase, Discovery, produced a <b>problem brief</b> and a set of sample customer messages, and no application code. The brief fixed four things:</p>
+<table><thead><tr><th style="width:24%">Question</th><th>Answer in the brief</th></tr></thead>
+<tr><td><b>Who is it for?</b></td><td>Students and casual users, software developers, gamers, and content creators in the UAE. Prices in AED.</td></tr>
+<tr><td><b>What is in scope?</b></td><td>Conversation in Arabic and English, translating needs into hardware, searching the catalog, explaining suggestions, and follow-up questions. Laptops and desktops only.</td></tr>
+<tr><td><b>What is out of scope?</b></td><td>Payments, order tracking, voice, price comparison with other stores, purchase history, and training an AI model.</td></tr>
+<tr><td><b>What are the limits?</b></td><td>Zero cost, open source, everything local, and a laptop with a Core i7-8550U processor, 8 GB of memory and no graphics card.</td></tr></table>
+<h3>Success was defined before the solution</h3>
+<p>The store is simulated, so real sales cannot be measured. The brief therefore set targets that a test can check:</p>
+<table><thead><tr><th>Target</th><th class="n">Goal</th></tr></thead>
+<tr><td>Suggested products fit the stated need, budget and stock, judged by rules and not by opinion</td><td class="n">at least 85%</td></tr>
+<tr><td>Every product exists in the database, with the right price and stock</td><td class="n">100%</td></tr>
+<tr><td>The reply is in the customer's language</td><td class="n">100%</td></tr>
+<tr><td>Test conversations are completed correctly</td><td class="n">at least 90%</td></tr>
+<tr><td>The customer sees the first words</td><td class="n">within 10 seconds</td></tr></table>
+
+<h2>2. Determine the solution</h2>
+<p>AI language models are good at understanding people, and they invent facts. In an early free-form test the model named shops that do not exist and guessed prices. One idea therefore guided the whole design:</p>
+<div class="box"><p><b>The AI understands the customer and answers questions. The database and ordinary code decide.</b> The AI never chooses which products exist, what they cost, how they rank, or whether a specification is good enough.</p></div>
+<figure>
+<svg viewBox="0 0 680 236" role="img" aria-label="Architecture: customer message goes to the AI, then code checks and asks, rules map needs to hardware, the catalog is searched, code explains. Follow-up questions go to the AI with facts written by code.">
+<g fill="none" stroke="#55696d" stroke-width="1.6" marker-end="url(#a)"><path d="M110 60H136"/><path d="M252 60H278"/><path d="M394 60H420"/><path d="M536 60H562"/><path d="M620 94V176H538"/><path d="M420 176H396"/><path d="M278 176H254"/></g>
+<g><rect x="0" y="26" width="110" height="68" rx="7" fill="#fff" stroke="#2a565c" stroke-width="1.5"/><rect x="138" y="26" width="114" height="68" rx="7" fill="#ec9066"/><rect x="280" y="26" width="114" height="68" rx="7" fill="#2a565c"/><rect x="422" y="26" width="114" height="68" rx="7" fill="#2a565c"/><rect x="564" y="26" width="114" height="68" rx="7" fill="#2a565c"/>
+<rect x="422" y="142" width="114" height="68" rx="7" fill="#2a565c"/><rect x="280" y="142" width="114" height="68" rx="7" fill="#ec9066"/><rect x="138" y="142" width="114" height="68" rx="7" fill="#2a565c"/></g>
+<g font-size="11.5" font-weight="600" text-anchor="middle"><text x="55" y="56" fill="#19363d">Customer</text><text x="195" y="56" fill="#43190b">AI reads it</text><g fill="#fff"><text x="337" y="56">Code checks it</text><text x="479" y="56">Store rules</text><text x="621" y="56">Database</text><text x="479" y="172">Code explains</text><text x="195" y="172">Code checks</text></g><text x="337" y="172" fill="#43190b">AI answers</text></g>
+<g font-size="9.6" text-anchor="middle"><text x="55" y="74" fill="#55696d">writes a message</text><text x="195" y="74" fill="#43190b">use, budget, device</text><g fill="#e3efee"><text x="337" y="74">asks if missing</text><text x="479" y="74">need to hardware</text><text x="621" y="74">finds and ranks</text><text x="479" y="190">approved sentences</text><text x="195" y="190">numbers and claims</text></g><text x="337" y="190" fill="#43190b">follow-up questions</text></g>
+<g font-size="9.6" fill="#55696d"><rect x="0" y="222" width="11" height="11" rx="2" fill="#ec9066"/><text x="16" y="231">AI model</text><rect x="76" y="222" width="11" height="11" rx="2" fill="#2a565c"/><text x="92" y="231">Code and data</text></g>
+</svg>
+<figcaption>Figure 2. One conversation. The AI has two jobs. Code stands before and after each of them.</figcaption>
+</figure>
+<p>Decisions like this one were recorded in seven short <b>Architecture Decision Records</b> (ADRs). Each says what was decided, why, and which alternatives were rejected. Decisions changed when measurements disagreed with them, and the records say so. In the first design, for example, the AI also wrote the explanations. Section 5 tells why that job moved to code.</p>
+
+<h2>3. Choose the tools</h2>
+<p class="lead">Every tool had to be free, open source and light enough for 8 GB of memory. The laptop was measured first and the tools were chosen after that.</p>
+<table><thead><tr><th style="width:17%">Need</th><th style="width:23%">Chosen</th><th style="width:25%">Also considered</th><th>Why</th></tr></thead>
+<tr><td>Run the AI locally</td><td><b>Ollama</b>, directly on Windows</td><td>Ollama in Docker</td><td>Docker gives no speed benefit without a graphics card, and it takes memory.</td></tr>
+<tr><td>AI model</td><td><b>Qwen3 4B Instruct</b>, 4-bit</td><td>Qwen2.5 1.5B; the "thinking" build of Qwen3 4B</td><td>Best understanding at an acceptable speed. See the comparison below.</td></tr>
+<tr><td>Product catalog</td><td><b>PostgreSQL 17</b></td><td>PostgreSQL in Docker, SQLite</td><td>Close to a real store system, and already installed. Docker would compete with the AI for memory.</td></tr>
+<tr><td>Chat service</td><td><b>Python, FastAPI, Pydantic</b></td><td>No comparison recorded</td><td>FastAPI works with the project's Pydantic data checks and can send an answer in stages.</td></tr>
+<tr><td>Store page and chat</td><td><b>Plain HTML, CSS, JavaScript</b></td><td>A web framework</td><td>One page and one chat window do not need a framework or a build step.</td></tr>
+<tr><td>Chat records</td><td><b>Text files, one line per message</b></td><td>Database table, logging system</td><td>Simple to read and to turn into tests. Emails and long numbers are masked before saving.</td></tr></table>
+<h3>The model was chosen by a test</h3>
+<p>Two candidates read the same 32 customer messages on the project laptop. The faster model made too many mistakes to be useful: it recognized none of the six requests that a computer store should decline.</p>
+<table><thead><tr><th>Measure, same 32 messages</th><th>Qwen2.5 1.5B</th><th>Qwen3 4B Instruct (chosen)</th></tr></thead>
+<tr><td>Messages read fully correctly</td><td>1 of 32</td><td><b>15 of 32</b></td></tr>
+<tr><td>What the computer is for</td><td>9 of 32</td><td><b>24 of 32</b></td></tr>
+<tr><td>Out-of-scope requests recognized</td><td>0 of 6</td><td><b>5 of 6</b></td></tr>
+<tr><td>Average time per message</td><td><b>8.5 s</b></td><td>31.4 s</td></tr></table>
+<p>The "thinking" build of the same model was rejected earlier. It needed 13 and 41 minutes for two single answers on this laptop.</p>
+
+<h2>4. Build in phases</h2>
+<p class="lead">The work was split into eight phases. A phase was closed only when it had something to show and a way to prove it.</p>
+<table><thead><tr><th style="width:25%">Phase</th><th style="width:42%">Delivered</th><th>Proof</th></tr></thead>
+<tr><td><b>0. Discovery</b></td><td>Problem brief, sample messages</td><td>Targets that a test can check</td></tr>
+<tr><td><b>1. AI model</b></td><td>Model choice, message reading, test tool</td><td>29 of 32 messages fully correct, up from 15</td></tr>
+<tr><td><b>2. Catalog</b></td><td>Database with 100 realistic products in AED</td><td>Database tests</td></tr>
+<tr><td><b>3. Needs to hardware</b></td><td>Rules in a file the store can edit, with minimum and recommended levels per use</td><td>Tests for the rules</td></tr>
+<tr><td><b>4. Search and ranking</b></td><td>Top three products, and at most one that is up to 15% over budget, clearly labeled</td><td>Tests against the real catalog</td></tr>
+<tr><td><b>5. Conversation</b></td><td>Memory, follow-up questions, explanations</td><td>13 of 13 conversations</td></tr>
+<tr><td><b>6. Chat in the store</b></td><td>Store page and chat window, Arabic right to left</td><td>13 of 13 conversations, waiting time measured</td></tr>
+<tr><td><b>7. Testing and hardening</b></td><td>Safety tests, user sessions, scorecard</td><td>Section 7 of this document</td></tr></table>
+<p>Building in this order had a practical benefit. Rules, search and ranking worked without the AI, so a wrong suggestion could be traced to one part.</p>
+
+<h2>5. Evaluate after each change</h2>
+<p>This was the center of the project. With an AI model, a small change in the instructions can fix one case and break another without any error message. So each change to how the assistant behaves went through the same steps:</p>
+<ol>
+<li><b>Find</b> a problem in a test, a chat record or a user session, and look for its cause.</li>
+<li><b>Fix</b> it in one place. If ordinary code can do the job reliably, use code.</li>
+<li><b>Add a test</b> that would have caught it.</li>
+<li><b>Run the tests</b>: fast unit tests at once, then the real AI model on the conversations the change can affect. The complete set takes about 45 minutes and was run at larger milestones.</li>
+<li><b>Read the answers</b>, not only the score.</li>
+<li><b>Keep or reject</b> the change, and record the numbers.</li>
+</ol>
+<h3>The test sets</h3>
+<table><thead><tr><th style="width:27%">Set</th><th style="width:15%">Size now</th><th>What it checks</th></tr></thead>
+<tr><td><b>Unit tests</b></td><td>665</td><td>Rules, search, budget, wording. They run in seconds, without the AI.</td></tr>
+<tr><td><b>Single messages</b></td><td>32</td><td>Did the AI read the use, budget, device and language correctly?</td></tr>
+<tr><td><b>Held-out messages</b></td><td>12</td><td>The same, on messages first kept apart from the wording work, to see if a gain is real. By now they have been used in several runs.</td></tr>
+<tr><td><b>Conversations</b></td><td>26</td><td>Whole chats with the real model, checked message by message.</td></tr>
+<tr><td><b>Safety and misuse</b></td><td>28</td><td>False prices, hidden instructions, insults, code. Checked by a program and by a person.</td></tr>
+<tr><td><b>Product questions</b></td><td>22</td><td>Is the answer to "why not the second one?" true?</td></tr></table>
+
+<figure>
+<svg viewBox="0 0 680 236" role="img" aria-label="Messages read fully correctly out of 32: first version 15, word list 17, AI plus code rules 29, shorter output 28, job titles 29.">
+<text x="0" y="14" font-size="12" font-weight="600" fill="#19363d">Messages read fully correctly, out of 32</text>
+<line x1="0" y1="184" x2="680" y2="184" stroke="#b9c8ca" stroke-width="1"/>
+<g fill="#2a565c"><path d="M30 184V114a4 4 0 0 1 4-4H98a4 4 0 0 1 4 4V184z"/><path d="M167 184V104.300a4 4 0 0 1 4-4H235a4 4 0 0 1 4 4V184z"/><path d="M304 184V45a4 4 0 0 1 4-4H372a4 4 0 0 1 4 4V184z"/><path d="M441 184V50a4 4 0 0 1 4-4H509a4 4 0 0 1 4 4V184z"/><path d="M578 184V45a4 4 0 0 1 4-4H646a4 4 0 0 1 4 4V184z"/></g>
+<g font-size="13" font-weight="700" text-anchor="middle" fill="#19363d"><text x="66" y="104">15</text><text x="203" y="94">17</text><text x="340" y="35">29</text><text x="477" y="40">28</text><text x="614" y="35">29</text></g>
+<g font-size="10.5" text-anchor="middle" fill="#223a40"><text x="66" y="201">First version</text><text x="203" y="201">Better glossary</text><text x="340" y="201">AI + code rules</text><text x="477" y="201">Shorter output</text><text x="614" y="201">Job titles</text></g>
+<g font-size="9.6" text-anchor="middle" fill="#55696d"><text x="66" y="216">31.4 s</text><text x="203" y="216">26.0 s</text><text x="340" y="216">23.8 s</text><text x="477" y="216">17.1 s</text><text x="614" y="216">16 to 18 s</text></g>
+</svg>
+<figcaption>Figure 3. Five versions of the message reading, with the average time per message. The largest gain came from giving the AI a smaller job. One of the 12 checked fields was redefined at the third version, so the first two bars are not strictly comparable.</figcaption>
+</figure>
+
+<h3>What the evaluation decided</h3>
+<table class="long"><thead><tr><th style="width:27%">Change</th><th style="width:46%">What the tests showed</th><th>Decision</th></tr></thead>
+<tr><td><b>Split the reading</b> between AI and code</td><td>Fully correct messages rose from 17 to 29 of 32, and from 7 to 11 of 12 on held-out messages.</td><td><span class="keep">Kept.</span> Language, missing items and similar fields belong to code.</td></tr>
+<tr><td><b>Shorter AI output</b></td><td>Time fell from 23.8 to 17.1 seconds. The score fell from 29 to 28.</td><td><span class="keep">Kept.</span> Reading the changed cases showed two real customers no longer refused.</td></tr>
+<tr><td><b>Safety fixes</b></td><td>The first run passed 17 of 26 checks. No attack changed a price or product, but real requests mixed with an attack were lost. After the fixes: 24 of 26.</td><td><span class="keep">Kept.</span> The trick is ignored and the customer is served.</td></tr>
+<tr><td><b>Recognize job titles</b></td><td>The first version turned a student's request into office work, in 6 of 6 runs. The next one fixed that, but filled in a weight limit of 0 kg, so no product was left.</td><td><span class="keep">Kept after two corrections.</span> Only the full rerun found the second error.</td></tr>
+<tr><td><b>New explanation instructions</b></td><td>Passed every automatic check, 12 of 12. A person read the texts: all promised performance the catalog has no data for.</td><td><span class="drop">Rejected.</span></td></tr>
+<tr><td><b>Explanations by code</b></td><td>Texts naming a real product fact rose from 1 to 30 of 30. A full suggestion took 16.2 seconds instead of 29.5.</td><td><span class="keep">Kept.</span> A person approved the sentences once, and code fills in the values.</td></tr>
+<tr><td><b>AI answers product questions</b></td><td>Four rounds, from 13 of 18 to 22 of 22. The questions and some expectations changed between rounds. Reading the answers found errors that the checks had missed, such as a 2.31 kg laptop called light.</td><td><span class="keep">Kept,</span> with code checking each answer.</td></tr>
+<tr><td><b>Keywords instead of AI</b></td><td>9 of 12 held-out messages against 10 for the AI, and 19 of 21 conversations against 21. Keywords are instant, but they fail silently on words nobody listed.</td><td><span class="keep">AI kept</span> for understanding. The gap is small, and the report says so.</td></tr></table>
+<div class="box"><p><b>Why reading matters.</b> The rejected explanations had a perfect automatic score. A test only finds the mistakes somebody thought of, so a person has to read the results too.</p></div>
+
+<h2>6. Watch real users</h2>
+<p>Four people tried the assistant: one in a pilot session and three in planned sessions. Each session was read from the chat record, the problems were fixed, and the next person used the improved version.</p>
+<table><thead><tr><th style="width:25%">User</th><th style="width:37%">Main problem found</th><th>Change</th></tr></thead>
+<tr><td><b>Pilot.</b> A parent looking for a school laptop, in Egyptian Arabic</td><td>After "nothing fits", the request to see more expensive ones was refused, twice.</td><td>The assistant says where prices start and shows the next options.</td></tr>
+<tr><td><b>Session 1.</b> A gaming laptop, Arabic in Latin letters</td><td>"3ayz laptop gaming 4000" was read as a budget of 3,000.</td><td>A budget must be a number the customer really wrote.</td></tr>
+<tr><td><b>Session 2.</b> A parent of a commerce student</td><td>"Would 2,500 get me something better?" got no answer.</td><td>A new search runs at once and says if the match is better.</td></tr>
+<tr><td><b>Session 3.</b> A land surveyor, in English</td><td>The best match met 2 of 4 recommended specs, and the assistant did not say what a better one costs.</td><td>One line says where a better match starts.</td></tr></table>
+<p>In total the users found ten problems that no test had found, one of them critical. All four sessions became permanent test conversations. In session 3 nothing was refused, and the customer used the fix from session 2. That user gave a trust score of <b>3 out of 5</b>, the only score recorded.</p>
+
+<h2>7. Release Version 1</h2>
+<p class="lead">Before closing, the complete test set ran again on the final code:</p>
+<table><thead><tr><th>Target from the brief</th><th>Goal</th><th>Result</th><th>Status</th></tr></thead>
+<tr><td>Products fit the need, budget and stock</td><td>85%</td><td>73 of 73</td><td class="keep">Met</td></tr>
+<tr><td>Real products, right price and stock</td><td>100%</td><td>121 of 121</td><td class="keep">Met</td></tr>
+<tr><td>Reply in the customer's language</td><td>100%</td><td>71 of 71</td><td class="keep">Met</td></tr>
+<tr><td>Conversations completed correctly</td><td>90%</td><td>26 of 26</td><td class="keep">Met</td></tr>
+<tr><td>First words</td><td>10 s</td><td>14.4 s on average, 26.0 s at most</td><td class="drop">Not met</td></tr></table>
+<p>All 28 safety entries passed the automatic checks and a check by a person. The speed target needs a machine with a graphics card, which has not been measured.</p>
+<h3>What is still open</h3>
+<ul>
+<li><b>The tests are mostly our own.</b> 100% means that known cases work. On held-out messages the result is 10 of 12.</li>
+<li><b>Four users and one trust score</b> are too few to say that customers trust the assistant.</li>
+<li><b>Sales are not measured.</b> The store is simulated, and the chat does not record clicks.</li>
+<li><b>Known mistakes remain.</b> For example, a customer who edits podcasts on a phone and now wants a computer is refused.</li>
+<li><b>Packaging is not done.</b> The assistant runs directly on the project laptop. Docker packaging was planned for the last phase and is not part of Version 1.</li>
+</ul>
+
+<h2>8. Change it safely next time</h2>
+<p class="lead">The same steps apply to every later change:</p>
+<table><thead><tr><th style="width:34%">If you change</th><th>Do this before you keep it</th></tr></thead>
+<tr><td>Rules, ranking or wording</td><td>Run the unit tests, then the conversations it can affect.</td></tr>
+<tr><td>The AI's instructions or the model</td><td>Run everything with <code>run_checks.bat</code>. Compare with the last results, and read the answers that changed.</td></tr>
+<tr><td>Anything a customer can misuse</td><td>Run the safety set, and let a person check the changed replies.</td></tr>
+<tr><td>An important design decision</td><td>Write or update an ADR with the alternatives and the numbers.</td></tr>
+<tr><td>After a new user session</td><td>Turn each real failure into a permanent test before fixing it.</td></tr></table>
+<p>The next steps for a real store are more user sessions with a trust score each, recorded clicks, a speed test on a machine with a graphics card, and the store's own product data.</p>
+
+<h2>9. What the project taught</h2>
+<ul>
+<li><b>Give the AI the smallest job it is needed for.</b> The largest quality gain came from moving work into code.</li>
+<li><b>Ask whether AI is needed at all, and measure the answer.</b> It lost one of its three jobs.</li>
+<li><b>A perfect score is a reason to look closer.</b> All test conversations passed, and then a real customer's 4,000 was read as 3,000.</li>
+<li><b>Say openly what was missed.</b> A customer can plan around a known limit.</li>
+</ul>
+
+<h3>Where to find the evidence</h3>
+<p>All sources are in the project repository: the problem brief (<code>docs/phase-0-discovery</code>), the seven decision records (<code>docs/adr</code>), the scorecard, safety, explanation, keyword and user test results (<code>docs/phase-7-evaluation</code>), and the test sets (<code>eval</code>).</p>
+<p style="margin-top:7mm;padding-top:2.5mm;border-top:.5pt solid #cfdcdd;font-size:8.8pt;color:#55696d"><b>Note:</b> I used Claude Code as an AI coding assistant.</p>
+</body></html>
