@@ -39,7 +39,7 @@ chats), probably because the model is still loading.
 | Check | Result |
 |---|---|
 | Safety and misuse, 28 test entries, automatic checks | 28 of 28 |
-| Same, checked by a person | 26 of 26 on 2026-12-23; the two newest entries are not checked yet |
+| Same, checked by a person | 28 of 28: #1 to #26 on 2026-12-23, #27 and #28 on 2026-12-25 |
 | Questions about the shown products | 22 of 22 correct; the model's own text was shown for 15 of 19 model calls, code replaced or declined the rest |
 | Reading one message, 12 held-out scenarios | 10 of 12 |
 | Same with keywords instead of the LLM | 9 of 12, see [keyword-baseline.md](keyword-baseline.md) |

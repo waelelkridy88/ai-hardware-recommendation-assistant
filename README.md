@@ -70,7 +70,7 @@ flowchart TD
 | 4. Search and ranking | Filtering, fit scoring, over-budget rule, top 3 | Done |
 | 5. Conversation | Conversation state, clarifying questions, grounded explanations | Done |
 | 6. Chat interface | API, staged answers, mock store page with an Arabic (RTL) and English chat widget | Done |
-| 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | In progress: [scorecard](docs/phase-7-evaluation/scorecard.md) done, user tests open |
+| 7. Evaluation and hardening | Full scenario runs, hallucination and injection checks, latency | Done: [scorecard](docs/phase-7-evaluation/scorecard.md), [user tests](docs/phase-7-evaluation/user-test-results.md) |
 
 ## Results
 
@@ -88,7 +88,7 @@ Measured on 2026-12-25 with the real local model on the development laptop, one 
 - **Questions about the shown products:** 22 of 22 answered correctly. Code replaced or declined 4 of the 19 model answers.
 - **Does it need an LLM?** On 12 held-out messages the LLM read 10 correctly and a keyword list 9; on the 21 full conversations of that day 21 and 19. The gap is small, and the keyword list is instant ([comparison](docs/phase-7-evaluation/keyword-baseline.md)).
 
-**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only four real users have tried the assistant. The one trust score so far is 3 of 5. These users found ten problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions come next, and conversion is not measured.
+**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only four real users have tried the assistant. The one trust score so far is 3 of 5. These users found ten problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions are needed, and conversion is not measured.
 
 How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 26 of 26 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 15.4 now, mostly from compact model output and from explanations written by code.
 
