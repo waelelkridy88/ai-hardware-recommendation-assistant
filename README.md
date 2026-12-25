@@ -88,7 +88,7 @@ Measured on 2026-12-25 with the real local model on the development laptop, one 
 - **Questions about the shown products:** 22 of 22 answered correctly. Code replaced or declined 4 of the 19 model answers.
 - **Does it need an LLM?** On 12 held-out messages the LLM read 10 correctly and a keyword list 9; on the 21 full conversations of that day 21 and 19. The gap is small, and the keyword list is instant ([comparison](docs/phase-7-evaluation/keyword-baseline.md)).
 
-**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only two real users have tried the assistant so far. They found seven problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions come next, and conversion is not measured.
+**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only three real users have tried the assistant so far. They found eight problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions come next, and conversion is not measured.
 
 How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 24 of 24 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 17.3 now, mostly from compact model output and from explanations written by code.
 
@@ -130,7 +130,7 @@ eval/
   run_relevance.py        judges recommended products against what the customer asked for
   keyword_baseline.py     extraction with keywords only, to measure what the LLM adds
   run_keyword_baseline.py scores it with the same rules
-  conversations.yaml      24 multi-turn conversations, including real test sessions
+  conversations.yaml      25 multi-turn conversations, including real test sessions
   run_conversation_eval.py  full conversations with the real model, checked turn by turn
   safety.yaml               28 attacks and misuse cases
   run_safety_eval.py        runs them through the real chat API

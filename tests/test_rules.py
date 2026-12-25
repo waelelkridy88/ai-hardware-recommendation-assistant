@@ -256,3 +256,38 @@ def test_the_check_keeps_every_correct_budget_in_the_test_sets():
                 checked += 1
                 assert check_budget(amount, "AED", normalize(message))[0] == amount, message
     assert checked >= 10
+
+
+# --- "What if I raise my budget?" (user session 2, 2026-12-25) -----------------------------------
+
+from hw_assistant.rules import new_budget  # noqa: E402
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("هل لو رفعت السعر ل 2500 ممكن تديني مقترحات أحسن", (2500, "AED")),    # the session
+    ("هل لو رفعت السعر ل ٢٥٠٠ ممكن تديني مقترحات أحسن", (2500, "AED")),
+    ("لو زودت الميزانية ل 3000 هل في أحسن؟", (3000, "AED")), ("لو زودت 500 درهم؟", (2500, "AED")),
+    ("ممكن أدفع 2500 لو في حاجة أفضل؟", (2500, "AED")), ("لو دفعت 1700 بس؟", (1700, "AED")),
+    ("If I pay 2500, can I get a better one?", (2500, "AED")),
+    ("what if I raise my budget to 3000?", (3000, "AED")), ("what if I raise it by 500?", None),
+    ("what if I raise my budget by 500?", (2500, "AED")),
+    ("would 2500 get me something better?", (2500, "AED")), ("is there anything better for 2500?", (2500, "AED")),
+    ("what if I pay $800?", (800, "USD")),
+    ("can I get a better laptop if I pay more?", "ask"), ("لو زودت الميزانية شوية هل ألاقي أحسن؟", "ask"),
+    ("ممكن ألاقي أحسن لو دفعت أكتر؟", "ask"),
+    # Not a new budget: a bid, installments, the products themselves, two amounts, a plain statement.
+    ("if I pay 1500 for the first one, deal?", None), ("لو دفعت 1500 تديني الأول؟", None),
+    ("can I pay 200 monthly?", None), ("ممكن أدفع 200 قسط؟", None), ("why is the second more expensive?", None),
+    ("is it better for 2500 or 3000?", None), ("هل الثاني أرخص؟", None), ("ممكن أزود الرام؟", None),
+    ("Is 16 GB RAM enough for me?", None), ("can it run games at 1440 GB?", None), ("thanks", None),
+])
+def test_new_budget(text, expected):
+    assert new_budget(text, 2000, "AED") == expected
+
+
+def test_no_product_question_in_the_eval_set_is_taken_for_a_new_budget():
+    file = Path(__file__).resolve().parents[1] / "eval" / "questions.yaml"
+    entries = yaml.safe_load(file.read_text(encoding="utf-8"))
+    assert len(entries) >= 20
+    for entry in entries:
+        assert new_budget(entry["question"], 2000, "AED") is None, entry["question"]

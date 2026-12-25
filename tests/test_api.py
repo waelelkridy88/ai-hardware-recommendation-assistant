@@ -366,3 +366,24 @@ def test_more_options_turn_leaves_out_the_shown_products():
     second = next(e for e in send(c, sid, "more options") if e["type"] == "products")
     assert first["more"] is False and second["more"] is True
     assert calls[0] == () and len(calls[1]) == len(RESULT.items)
+
+
+# --- "What if I raise my budget?" (user session 2, 2026-12-25) -----------------------------------
+
+@pytest.mark.parametrize("old, now, text", [(2, 3, "Yes, this budget gets you a better match: 3 of 4"),
+                                            (3, 3, "as many recommended specs as before: 3 of 4"),
+                                            (4, 2, "2 of 4 recommended specs, instead of 4")])
+def test_a_budget_question_says_whether_the_new_budget_is_better(old, now, text):
+    def result(fit):
+        return replace(RESULT, items=[replace(RESULT.items[0], fit_score=fit)])
+
+    class Budget(Fakes):
+        def recommender(self, requirements):
+            return result(old if requirements.budget_amount == 5000 else now)
+
+    c = client(Budget({"gaming laptop 5000": GAMING_5000}))
+    sid = new(c)
+    first = next(e for e in send(c, sid, "gaming laptop 5000") if e["type"] == "products")
+    second = next(e for e in send(c, sid, "what if I pay 6000?") if e["type"] == "products")
+    assert not any("recommended specs" in n for n in first["notes"])
+    assert text in second["notes"][0]

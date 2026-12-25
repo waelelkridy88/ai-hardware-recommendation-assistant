@@ -137,3 +137,37 @@ AED". The mistake appears in very short messages, where nothing but the number m
 **Checks after the fixes** (2026-12-25): conversations 24/24, safety 28/28, product questions 22/22,
 relevance 73/73, unit tests 624. The 44 single-message scenarios gave exactly the same output as the
 day before (29/32 and 10/12), and the 21 older conversations the same products.
+
+## Session P2 (2026-12-25)
+
+A parent looking for a laptop for a commerce student, 2,000 AED. Egyptian Arabic, 4 turns. The
+observer's notes and the trust score still have to be added.
+
+**What worked:** the course of study was read as `study`; only the missing budget was asked; three
+laptops within the budget; "why is the first better than the second?" got a correct, short answer
+(but after 31 s).
+
+### Findings
+
+| # | Finding | Severity | Decision |
+|---|---|---|---|
+| 8 | "If I raised the price to 2500, could you give me better suggestions?" was answered with "I can't answer that from the store's product data". The honest answer was yes: the best match meets 3 of 4 recommended specs at 2,500 AED, instead of 2 at 2,000. A lost upsell. | Serious | Fixed |
+| 9 | The first laptop ranked above the second only because it is 100 AED cheaper; both meet 2 of 4 specs, but the second has twice the storage (512 GB). | Watch | No change unless other users say the same |
+
+**Cause of 8:** the words "السعر" (price) and "هل" made code treat it as a question about the shown
+products. The model would not have helped: it read 2,500 correctly, but labeled the message a
+price-match request, which is refused.
+
+### Fix made on 2026-12-25
+
+- **`rules.new_budget`** recognizes "what if I pay X?" in Arabic and English after products were
+  shown. It starts a new search without a model call, and the first note says whether the best match
+  meets more, as many or fewer recommended specs. "Raise it by 500" adds to the budget.
+- Without an amount ("if I pay a bit more?") the assistant asks how much.
+- Installments, and bids for a shown product ("if I pay 1500 for the first one"), are not budgets.
+- If the message also has another need, the model reads it, but its price-match label is ignored.
+- New permanent conversation #25 (this session).
+
+**Checks after the fix:** unit tests 659; conversations 3, 19, 20 and 25 with the real model, 15 of
+15 turns. The full set was not repeated: the new rule matches no message in the other conversations,
+the product questions or the follow-up safety entries.

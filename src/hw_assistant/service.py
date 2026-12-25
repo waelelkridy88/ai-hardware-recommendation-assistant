@@ -96,6 +96,19 @@ _NO_MORE = {
     "ar": "رأيت كل الأجهزة المناسبة المتوفرة لدينا. "
           "لرؤية أجهزة أخرى، غيّر الاستخدام أو العلامة التجارية أو الحجم أو نوع الجهاز.",
 }
+# The answer to "what if I pay X?", from the specs the best match met before and meets now.
+_BUDGET_BETTER = {
+    "en": "Yes, this budget gets you a better match: {new} of 4 recommended specs, instead of {old}.",
+    "ar": "نعم، بهذه الميزانية تحصل على جهاز أنسب: يحقق {new} من 4 مواصفات موصى بها بدلاً من {old}.",
+}
+_BUDGET_SAME = {
+    "en": "With this budget, the best match meets as many recommended specs as before: {new} of 4.",
+    "ar": "بهذه الميزانية، يحقق الجهاز الأنسب عدد المواصفات الموصى بها نفسه: {new} من 4.",
+}
+_BUDGET_LOWER = {
+    "en": "With this budget, the best match meets {new} of 4 recommended specs, instead of {old}.",
+    "ar": "بهذه الميزانية، يحقق الجهاز الأنسب {new} من 4 مواصفات موصى بها بدلاً من {old}.",
+}
 _SIZE_NAMES = {
     "small": {"en": "small (up to 14.5 inches)", "ar": "صغير (حتى 14.5 بوصة)"},
     "medium": {"en": "medium (15 to 15.6 inches)", "ar": "متوسط (15 إلى 15.6 بوصة)"},
@@ -137,6 +150,15 @@ _ERROR = {
 
 def _amount(value: Decimal) -> str:
     return f"{value:,.0f}" if value == value.to_integral_value() else f"{value:,.2f}"
+
+
+def budget_answer(old: int | None, result: RecommendationResult, language: Language) -> list[str]:
+    """Whether the budget the customer asked about improves the best match (user session 2)."""
+    if old is None or not result.items:
+        return []
+    new = result.items[0].fit_score
+    text = _BUDGET_BETTER if new > old else _BUDGET_SAME if new == old else _BUDGET_LOWER
+    return [text[language].format(new=new, old=old)]
 
 
 def result_notes(result: RecommendationResult, brands: list[str], language: Language) -> list[str]:
@@ -295,10 +317,11 @@ class Pipeline:
                 best = templates.items[0]
                 top = {"name": best.recommendation.product.name, "fit": best.recommendation.fit_score,
                        "why": items[0]["why"], "language": language}
+            before = conversation.last_top["fit"] if turn.budget_question and conversation.last_top else None
             conversation.record_result(result.status, top, result)
             yield {"type": "products", "language": language, "status": result.status, "more": result.more,
                    "summary": search_summary(turn.requirements, result, language),
-                   "notes": result_notes(result, turn.requirements.brand_preferences, language),
+                   "notes": budget_answer(before, result, language) + result_notes(result, turn.requirements.brand_preferences, language),
                    "items": items}
 
             if llm_count:

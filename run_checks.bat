@@ -55,7 +55,7 @@ set "SUMMARY=%OUT%\SUMMARY.txt"
 > "%SUMMARY%" echo Checks "%ONLY%", started %DATE% %TIME%
 
 rem --- Checks ------------------------------------------------------------------
-call :check unit          "uv run pytest -q"
+call :check unit          "uv run pytest -q --basetemp eval/results/pytest-temp"
 call :check conversations "uv run eval/run_conversation_eval.py"
 call :check scenarios     "uv run eval/run_extraction_eval.py --model %MODEL%"
 call :check holdout       "uv run eval/run_extraction_eval.py --model %MODEL% --scenarios eval/holdout.yaml"

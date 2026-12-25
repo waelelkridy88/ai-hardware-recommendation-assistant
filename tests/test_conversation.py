@@ -774,3 +774,42 @@ def test_thanks_after_ok_is_still_only_thanks(message):
     c, fake = after_products()
     c.last_shown, calls = None, len(fake.contexts)
     assert c.handle(message).text.startswith(tuple(THANKS_REPLY.values())) and len(fake.contexts) == calls
+
+
+# --- "What if I raise my budget?" (user session 2, 2026-12-25) -----------------------------------
+
+PRICE_MATCH = req(scope="out_of_scope", out_of_scope_reason="price_match", budget_amount=2500, budget_currency="AED")
+
+
+def after_study_2000(**answers):
+    c, fake = chat({"study laptop 2000": STUDY_1000.model_copy(update={"budget_amount": 2000}), **answers})
+    c.handle("study laptop 2000")
+    c.record_result("ok", TOP, shown("A", "B", "C"))
+    return c, fake
+
+
+@pytest.mark.parametrize("message", ["هل لو رفعت السعر ل 2500 ممكن تديني مقترحات أحسن",
+                                     "which is the best if I pay 2500?"])
+def test_a_higher_budget_question_is_a_new_search_without_the_model(message):
+    c, fake = after_study_2000(**{message: PRICE_MATCH})
+    calls = len(fake.contexts)
+    turn = c.handle(message)
+    assert turn.action == "recommend" and turn.budget_question and len(fake.contexts) == calls
+    assert turn.requirements.budget_amount == 2500 and turn.requirements.use_cases == ["study"]
+
+
+def test_a_new_budget_with_another_need_is_read_by_the_model_but_never_refused():
+    message = "what if I pay 2500 for a gaming laptop?"
+    c, fake = after_study_2000(**{message: PRICE_MATCH})
+    calls = len(fake.contexts)
+    turn = c.handle(message)
+    assert len(fake.contexts) == calls + 1 and turn.action == "recommend" and not turn.budget_question
+    assert turn.requirements.budget_amount == 2500 and turn.requirements.use_cases == ["gaming"]
+
+
+def test_paying_more_without_an_amount_asks_how_much_then_searches():
+    c, _ = after_study_2000(**{"3000": req(budget_amount=3000, budget_currency="AED")})
+    turn = c.handle("can I get a better laptop if I pay more?")
+    assert turn.action == "ask" and turn.asked == ("budget",) and turn.text == QUESTIONS["budget"]["en"]
+    turn = c.handle("3000")
+    assert turn.action == "recommend" and turn.requirements.budget_amount == 3000

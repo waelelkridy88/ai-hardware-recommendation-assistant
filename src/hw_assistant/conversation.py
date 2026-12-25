@@ -26,7 +26,9 @@ from typing import Literal
 from hw_assistant.extraction import DEFAULT_MODEL, extract
 from hw_assistant.questions import asks_for_reasons, is_product_question
 from hw_assistant.ranking import Family, RecommendationResult, family
-from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size, stated_uses
+from hw_assistant.rules import (
+    canonical_brands, clean_message, detect_reply_language, new_budget, only_about_budget, screen_size, stated_uses,
+)
 from hw_assistant.schema import Requirements
 
 Language = Literal["ar", "en"]
@@ -439,6 +441,7 @@ class Turn:
     understood: Requirements | None = None   # what extraction read from THIS message alone
     above_budget: bool = False               # show the most affordable suitable products above the budget
     already_shown: tuple[Family, ...] = ()   # "more options": leave these products out of the search
+    budget_question: bool = False            # "what if I pay X?": say whether the new budget is better
     screen_size: str | None = None           # small, medium or large, read by code (rules.screen_size)
     question: str | None = None              # a question about the shown products (questions.py answers it)
 
@@ -518,8 +521,17 @@ class Conversation:
         if price_claim:
             self._notices.append("prices_fixed")
 
-        which_one = bool(self.last_top and _WHICH_ONE.search(message) and len(message) <= MAX_WHICH_ONE_CHARS)
+        what_if = None
+        if self.last_recommended is not None and self.last_question is None and not price_claim and not removed:
+            what_if = new_budget(message, self.requirements.budget_amount, self.requirements.budget_currency)
+        if what_if == "ask":
+            # "And if I pay a bit more?": ask how much. Not one of the two clarification rounds.
+            self.pending, self.last_question = ("budget",), QUESTIONS["budget"][self.language]
+            return Turn("ask", self.language, self.last_question, self.pending, self.requirements, (), restarted)
+
+        which_one = bool(what_if is None and self.last_top and _WHICH_ONE.search(message) and len(message) <= MAX_WHICH_ONE_CHARS)
         if (self.last_shown is not None and self.last_question is None and not removed and not price_claim
+                and what_if is None
                 and not _SUPPORT.search(message) and not _BUY_INTENT.search(message)
                 and is_product_question(message, [r.product for r in self.last_shown.items])
                 and (asks_for_reasons(message) or not which_one)):
@@ -562,9 +574,18 @@ class Conversation:
                         (), restarted)
 
         # Nothing to extract from thanks or a greeting, so the model is not called (saves about 16 s).
-        nothing_to_read = (thanks_only(message) or greeting_only(message) or (says_no and no_preference)
+        budget_only = what_if is not None and only_about_budget(message)
+        nothing_to_read = (budget_only or thanks_only(message) or greeting_only(message) or (says_no and no_preference)
                            or (wants_more and wants_above))
         extracted = None if nothing_to_read else self.extractor(message, self.last_question)
+        if what_if is not None:
+            amount, currency = what_if
+            # The amount comes from code. The model labels these messages price_match (out of scope).
+            extracted = (extracted or empty_requirements(self.language)).model_copy(
+                update={"budget_amount": amount, "budget_currency": currency})
+            if extracted.scope == "out_of_scope":
+                extracted = extracted.model_copy(update={
+                    "scope": "in_scope", "out_of_scope_reason": None, "use_cases": stated_uses(message)})
         if extracted is not None:
             update = {"brand_preferences": canonical_brands(extracted.brand_preferences)}
             if price_claim and not _BUDGET_WORD.search(message):
@@ -638,4 +659,4 @@ class Conversation:
             text = "\n".join(filter(None, [text, OFFICE_ASSUMED[self.language]]))
         return Turn("recommend", self.language, text, (),
                     self.requirements.model_copy(update={"missing_info": []}), assumed, restarted,
-                    extracted)
+                    extracted, budget_question=budget_only)

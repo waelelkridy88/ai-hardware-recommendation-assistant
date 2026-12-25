@@ -282,3 +282,18 @@
   turns:
     - customer: 3awez pc lel gaming 7000
       expect: {action: recommend, use_cases: [gaming], budget_aed: 7000, form_factor: desktop, ranking_status: ok}
+
+# Added 2026-12-25 from the second user session: the customer offered to pay more and was told
+# "I can't answer that from the store's product data".
+- id: 25
+  title: Parent, commerce student, then a higher budget (user session 2, 2026-12-25)
+  language: ar
+  turns:
+    - customer: عاوز جهاز لابتوب مناسب لابني طالب بكلية التجارة
+      expect: {action: ask, asked: [budget], use_cases: [study], form_factor: laptop}
+    - customer: "2000"
+      expect: {action: recommend, use_cases: [study], budget_aed: 2000, ranking_status: ok}
+    - customer: ليه الأول أفضل من التاني
+      expect: {action: answer, about_products: true, budget_aed: 2000}
+    - customer: هل لو رفعت السعر ل 2500 ممكن تديني مقترحات أحسن
+      expect: {action: recommend, use_cases: [study], budget_aed: 2500, form_factor: laptop, ranking_status: ok}

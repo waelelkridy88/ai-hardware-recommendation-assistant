@@ -154,6 +154,63 @@ def written_amounts(text: str) -> list[float]:
     return amounts
 
 
+# --- "What if I raise my budget?" (user session 2, 2026-12-25) ----------------------------------
+# "هل لو رفعت السعر ل 2500 ممكن تديني مقترحات أحسن" was taken for a question about the shown
+# products, and the model labeled it a price-match request: the customer who offered to pay more
+# was told "I can't answer that". Code recognizes these messages, after products were shown.
+_RAISE = re.compile(
+    r"\b(raise[ds]?|increased?|go (up|higher)|went up|stretch|bump|extend)\b"
+    r"|(?<!\w)(رفعت|رفعنا|[أا]رفع|نرفع|زودت|زودنا|[أا]زود|نزود|زدت|[أا]زيد|نزيد|زيادة|رفع)(?!\w)", re.IGNORECASE)
+_PAY = re.compile(
+    r"\b(pay|paid|spend|budget|price|add(ed)?|afford)\b"
+    r"|(?<!\w)(دفعت|[أا]دفع|ندفع|صرفت|[أا]صرف|(ال)?ميزاني[ةه]|ميزانيتي|(ال)?سعر|(ال)?مبلغ|خليت|خليتها|وصلت)(?!\w)",
+    re.IGNORECASE)
+_PAY_MORE = re.compile(r"\b(pay|spend) (a (bit|little) )?more\b"
+                       r"|(?<!\w)([أا]دفع|دفعت|[أا]صرف|صرفت) (أكثر|اكثر|أكتر|اكتر|زيادة)(?!\w)", re.IGNORECASE)
+_WHAT_IF = re.compile(r"[?؟]|\b(if|would|could|can|what|is there)\b|(?<!\w)(لو|[إا]ذا|هل|ممكن|ينفع)(?!\w)", re.IGNORECASE)
+_BETTER = re.compile(r"\b(better|more|stronger|options?|something)\b|[أا]حسن|[أا]فضل|[أا]قوى|خيارات|مقترحات|اقتراحات", re.IGNORECASE)
+# Not a budget: installments, or a bid for one of the shown products ("if I pay 1500 for the first one").
+_NOT_A_BUDGET = re.compile(
+    r"\binstal?lments?\b|\bmonth(ly)?\b|تقسيط|قسط|[أا]قساط|شهري|شهر(?!\w)"
+    r"|\b(it|this|that|the (first|second|third)( one)?|deliver\w*|warranty)\b"
+    r"|(?<!\w)(هذا|هذه|هذي|ده|دي|الأول|الاول|الثاني|التاني|الثالث|التالت|توصيل|ضمان|الضمان)(?!\w)", re.IGNORECASE)
+_OTHER_CURRENCY = {"USD": re.compile(r"\$|\busd\b|\bdollars?\b|دولار", re.IGNORECASE),
+                   "EGP": re.compile(r"\begp\b|\bpounds?\b|جنيه", re.IGNORECASE),
+                   "AED": re.compile(r"\baed\b|\bdhs?\b|\bdirhams?\b|درهم", re.IGNORECASE)}
+
+
+def new_budget(text: str, current: float | None, currency: str | None) -> tuple[float, str] | Literal["ask"] | None:
+    """The budget in a "what if I pay X?" message; "ask" when it names no amount; else None.
+
+    An amount below the current budget after "raise" is a difference: "if I raise it by 500".
+    """
+    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    if _NOT_A_BUDGET.search(text):
+        return None
+    raises = bool(_RAISE.search(text))
+    amounts = [a for a in written_amounts(text) if a >= MIN_LIKELY_BUDGET]
+    if len(amounts) == 1 and _WHAT_IF.search(text) and (raises or _PAY.search(text) or _BETTER.search(text)):
+        named = next((code for code, pattern in _OTHER_CURRENCY.items() if pattern.search(text)), None)
+        amount = amounts[0]
+        if raises and current is not None and amount < current and named in (None, currency):
+            amount += current
+        return amount, named or currency or "AED"
+    if (not amounts and not _AMOUNT_WORDS.search(text) and _WHAT_IF.search(text)
+            and (_PAY_MORE.search(text) or raises and _PAY.search(text))):
+        return "ask"
+    return None
+
+
+# Anything else the message asks for, which the model must read.
+_OTHER_NEEDS = re.compile(
+    r"\b(light(er)?|fast(er)?|quiet|battery|brand)\b|خفيف|[أا]خف|سريع|[أا]سرع|بطاري|مارك", re.IGNORECASE)
+
+
+def only_about_budget(text: str) -> bool:
+    return not (stated_uses(text) or _OTHER_NEEDS.search(text) or len(text) > 120
+                or any(p.search(text) for p in _BRAND_PATTERNS.values()))
+
+
 def check_budget(amount: float | None, currency: str | None, text: str) -> tuple[float | None, str | None]:
     """Keep the model's budget only when the customer wrote that number. Otherwise use the one
     amount they did write; when that is not clear, drop the budget, so the assistant asks for it."""
