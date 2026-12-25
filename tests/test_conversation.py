@@ -684,7 +684,7 @@ def test_a_customer_without_a_budget_is_not_asked_again():
 
 from types import SimpleNamespace  # noqa: E402
 
-from hw_assistant.conversation import CLOSING, THANKS_REPLY, WHAT_TO_CHANGE, asks_for_more  # noqa: E402
+from hw_assistant.conversation import AFTER_THANKS, CLOSING, THANKS_REPLY, WHAT_TO_CHANGE, asks_for_more  # noqa: E402
 
 GAMING = req(use_cases=["gaming"], budget_amount=4000, budget_currency="AED", form_factor="laptop")
 
@@ -750,7 +750,7 @@ def test_no_and_yes_after_would_you_like_to_change_anything(no, yes, language):
     for answer, text in ((no, CLOSING), (yes, WHAT_TO_CHANGE)):
         c, fake = after_products(**{no: REFUSED, yes: REFUSED})
         c.last_shown = None
-        assert c.handle("thanks").text == THANKS_REPLY["en"] + "\n" + NO_CHANGE["en"]
+        assert c.handle("thanks").text == THANKS_REPLY["en"] + "\n" + AFTER_THANKS["en"]   # no new question
         calls = len(fake.contexts)
         turn = c.handle(answer)
         assert turn.action == "no_change" and turn.text == text[language] and len(fake.contexts) == calls

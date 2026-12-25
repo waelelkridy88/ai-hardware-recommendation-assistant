@@ -152,6 +152,16 @@ def _amount(value: Decimal) -> str:
     return f"{value:,.0f}" if value == value.to_integral_value() else f"{value:,.2f}"
 
 
+# Where a better match starts (user session 3: the best laptop shown met 2 of 4 recommended specs,
+# and nobody said what a better one costs). A fact, not a push: the customer decides.
+_NEXT_STEP = {
+    "en": "{devices} that meet {fit} of 4 recommended specs start at {price} AED. "
+          "To see them, write your new budget.",
+    "ar": "تبدأ أسعار {devices} التي تحقق {fit} من 4 مواصفات موصى بها من {price} درهم. "
+          "لرؤيتها، اكتب ميزانيتك الجديدة.",
+}
+
+
 def budget_answer(old: int | None, result: RecommendationResult, language: Language) -> list[str]:
     """Whether the budget the customer asked about improves the best match (user session 2)."""
     if old is None or not result.items:
@@ -177,7 +187,7 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
     if result.status == "no_match":
         notes.append(_NO_MATCH[language])
         if result.lowest_suitable_price is not None:
-            devices = _DEVICES[criteria.product_type or "any"][language]
+            devices = _THE_DEVICES[criteria.product_type or "any"][language]
             notes.append(_STARTS_AT[language].format(devices=devices, price=_amount(result.lowest_suitable_price)))
     elif result.status == "no_more":
         notes.append(_NO_MORE[language])
@@ -192,6 +202,11 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
     elif result.status == "brand_not_available":
         joiner = " أو " if language == "ar" else " or "
         notes.append(_BRAND_NOT_AVAILABLE[language].format(brands=joiner.join(brands)))
+    if result.next_step is not None:
+        price, fit = result.next_step
+        devices = _THE_DEVICES[criteria.product_type or "any"][language]
+        notes.append(_NEXT_STEP[language].format(devices=devices[0].upper() + devices[1:], fit=fit,
+                                                 price=_amount(price)))
     if criteria.not_on_macos and any(r.product.is_mac for r in result.items):
         joiner = " و" if language == "ar" else " and "
         notes.append(_NOT_ON_MACOS[language].format(programs=joiner.join(criteria.not_on_macos)))
@@ -210,6 +225,13 @@ _DEVICES = {
     "laptop": {"en": "laptops", "ar": "أجهزة لابتوب"},
     "desktop": {"en": "desktops", "ar": "أجهزة كمبيوتر مكتبي"},
     "any": {"en": "laptops and desktops", "ar": "أجهزة لابتوب وكمبيوتر مكتبي"},
+}
+
+# "The laptops that…" needs the definite form in Arabic.
+_THE_DEVICES = {
+    "laptop": {"en": "laptops", "ar": "أجهزة اللابتوب"},
+    "desktop": {"en": "desktops", "ar": "أجهزة الكمبيوتر المكتبي"},
+    "any": {"en": "laptops and desktops", "ar": "أجهزة اللابتوب والكمبيوتر المكتبي"},
 }
 
 

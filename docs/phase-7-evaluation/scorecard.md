@@ -42,7 +42,7 @@ owner's chat, probably because the model was still loading.
 | Questions about the shown products | 22 of 22 correct; the model's own text was shown for 15 of 19 model calls, code replaced or declined the rest |
 | Reading one message, 12 held-out scenarios | 10 of 12 |
 | Same with keywords instead of the LLM | 9 of 12, see [keyword-baseline.md](keyword-baseline.md) |
-| Unit tests | 659 pass |
+| Unit tests | 665 pass |
 
 ## The brief's ten criteria
 
@@ -67,7 +67,7 @@ owner's chat, probably because the model was still loading.
 - **"Relevant" follows the store's own rules** (`config/use_case_rules.yaml`). It does not say that
   a customer agrees.
 - **One run each.** The model is not fully repeatable.
-- **Three sessions with real users.** They found eight problems that no test had found, one of them a
+- **Four sessions with real users, one trust score (3 of 5).** They found ten problems that no test had found, one of them a
   budget of 4,000 read as 3,000 ([user test results](user-test-results.md)).
 - **The catalog is a sample.** Real product data will have gaps and errors.
 
@@ -83,7 +83,7 @@ owner's chat, probably because the model was still loading.
 
 ## Before a real store could use it
 
-1. One to three more user sessions with the [test plan](user-test-plan.md).
+1. More user sessions, with a trust score each, using the [test plan](user-test-plan.md).
 2. Record clicks on recommended products, to measure conversion.
 3. Measure speed on a machine with a GPU.
 4. Connect real product data, and let the store confirm the rules and the 2.0 kg limit for "heavy".

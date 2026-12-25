@@ -171,3 +171,40 @@ price-match request, which is refused.
 **Checks after the fix:** unit tests 659; conversations 3, 19, 20 and 25 with the real model, 15 of
 15 turns. The full set was not repeated: the new rule matches no message in the other conversations,
 the product questions or the follow-up safety entries.
+
+## Session P3 (2026-12-25)
+
+A land surveyor, English, 3,000 AED, then 4,000 AED. **Trust score: 3 of 5.** The participant is known
+to the project owner, so the score may be kind. The reason for the 3 was not recorded.
+
+**What worked:** nothing was refused. The job was read as engineering and CAD. At 3,000 AED one laptop
+was shown, marked as over the budget. "What if I rais up the budget to 4000 AED" (with the typo) was
+answered at once: "Yes, this budget gets you a better match: 2 of 4 recommended specs, instead of 1".
+This was the fix from session P2.
+
+### Findings
+
+| # | Finding | Severity | Decision |
+|---|---|---|---|
+| 10 | The best laptop shown met only 2 of 4 recommended specs, and the assistant did not say what a better one costs. In P2 the customer also had to ask. | Medium | Improved |
+| 11 | "Ok thank you" was answered with "Would you like to change anything?", although the customer had finished. | Minor | Fixed |
+
+### Changes made on 2026-12-25
+
+- **Next step up** (`ranking._next_step`): when the best match misses recommended specs, one line says
+  where a better one starts, for example "Laptops that meet 3 of 4 recommended specs start at 4,799
+  AED". The price comes from the database. It is not shown above twice the budget, without a budget, or
+  when the best match already meets all four.
+- **After "thanks"** the assistant says "You're welcome! I'm here if you need anything else."
+- New permanent conversation #26 (this session): 3 of 3 turns with the real model.
+
+## All planned sessions so far
+
+| Session | Profile | Language | Ended with a usable answer? | Trust score |
+|---|---|---|---|---|
+| P1 | Not recorded | Arabizi, English | No: wrong budget | Not recorded |
+| P2 | Parent of a commerce student | Egyptian Arabic | Partly: the last question was refused | Not recorded |
+| P3 | Land surveyor | English | Yes | 3 of 5 |
+
+Each session ran on the code fixed after the one before. Three people and one score are too few to say
+that customers trust the assistant. They were enough to find six problems (findings 5 to 8, 10 and 11).

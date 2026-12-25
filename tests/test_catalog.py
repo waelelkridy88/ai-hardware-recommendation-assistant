@@ -187,3 +187,27 @@ def test_more_options_keep_the_size(conn):
     first = recommend(conn, req, screen_size="medium")
     more = recommend(conn, req, screen_size="medium", already_shown=tuple(family(r.product) for r in first.items))
     assert more.items and all(Decimal("14.6") <= r.product.screen_inches <= Decimal("15.9") for r in more.items)
+
+
+# --- Where a better match starts (user session 3, 2026-12-25) --------------------------------------
+
+@pytest.mark.parametrize("use, budget", [("cad", 3000), ("cad", 4000), ("study", 2000), ("gaming", 4000)])
+def test_next_step_is_the_cheapest_better_match_above_the_budget(conn, use, budget):
+    from hw_assistant.ranking import recommend
+    req = _study_laptop(budget).model_copy(update={"use_cases": [use]})
+    result = recommend(conn, req)
+    price, fit = result.next_step
+    assert budget < price <= 2 * budget and fit > max(r.fit_score for r in result.items)
+    # Writing that price as the new budget must really show such a product, and nothing cheaper does.
+    at_price = recommend(conn, req.model_copy(update={"budget_amount": float(price)}))
+    assert at_price.items[0].fit_score == fit
+    below = recommend(conn, req.model_copy(update={"budget_amount": float(price) - 1}))
+    assert all(r.fit_score < fit for r in below.items if r.over_budget_by_aed is None)
+
+
+def test_no_next_step_when_the_best_match_meets_everything_or_there_is_no_budget(conn):
+    from hw_assistant.ranking import recommend
+    req = _study_laptop(5000)
+    assert recommend(conn, req).items[0].fit_score == 4 and recommend(conn, req).next_step is None
+    assert recommend(conn, req.model_copy(update={"budget_amount": None, "budget_currency": None})).next_step is None
+    assert recommend(conn, _study_laptop(1000)).next_step is None      # nothing shown: "start at" says it

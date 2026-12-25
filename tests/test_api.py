@@ -387,3 +387,10 @@ def test_a_budget_question_says_whether_the_new_budget_is_better(old, now, text)
     second = next(e for e in send(c, sid, "what if I pay 6000?") if e["type"] == "products")
     assert not any("recommended specs" in n for n in first["notes"])
     assert text in second["notes"][0]
+
+
+def test_next_step_note_says_what_a_better_match_costs():
+    result = replace(RESULT, next_step=(Decimal("4799.00"), 3))
+    assert "Laptops that meet 3 of 4 recommended specs start at 4,799 AED." in " ".join(result_notes(result, [], "en"))
+    arabic = " ".join(result_notes(result, [], "ar"))
+    assert "3 من 4" in arabic and "4,799 درهم" in arabic

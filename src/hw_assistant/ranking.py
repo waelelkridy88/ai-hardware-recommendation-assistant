@@ -25,6 +25,7 @@ from hw_assistant.matching import SearchCriteria, Specs, build_criteria
 from hw_assistant.schema import Requirements
 
 OVER_BUDGET_LIMIT = Decimal("1.15")
+NEXT_STEP_LIMIT = 2   # a better match that costs more than twice the budget is not mentioned
 DEFAULT_TOP_N = 3
 _SPEC_COLUMNS = {"cpu_tier": "cpu_tier", "gpu_tier": "gpu_tier", "ram_gb": "ram_gb", "storage_gb": "storage_gb"}
 _RANKABLE_PRIORITIES = {"performance", "portability", "price"}
@@ -66,6 +67,9 @@ class RecommendationResult:
     lowest_suitable_price: Decimal | None = None
     screen_size: str | None = None   # the size the customer asked for
     size_relaxed: bool = False       # no product of that size fitted, so other sizes are shown
+    # The cheapest product above the budget that meets more recommended specs than every product
+    # shown: (price, specs met). The customer is told where a better match starts (user session 3).
+    next_step: tuple[Decimal, int] | None = None
     more: bool = False               # the customer asked for more options than those already shown
 
 
@@ -157,6 +161,26 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
         return replace(_more(conn, req, size, already_shown, top_n), screen_size=size)
     options = dict(top_n=top_n, include_over_budget=include_over_budget, criteria=criteria,
                    above_budget=above_budget)
+    result = _sized_search(conn, req, screen_size, options)
+    size = screen_size if screen_size in SIZE_BANDS and not result.size_relaxed else None
+    return replace(result, next_step=_next_step(conn, req, result, size))
+
+
+def _next_step(conn: psycopg.Connection, req: Requirements, result: RecommendationResult,
+               size: str | None) -> tuple[Decimal, int] | None:
+    criteria, budget = result.criteria, result.criteria.max_price_aed
+    if budget is None or not result.items:
+        return None
+    best = max(r.fit_score for r in result.items)
+    filters = dict(criteria.catalog_filters(), max_price=budget * NEXT_STEP_LIMIT)
+    better = [(p.price, len(specs_met(p, criteria.recommended)))
+              for p in _brand_filter(_find(conn, size, **filters, limit=1000), req.brand_preferences)
+              if p.price > budget and not (criteria.not_on_macos and p.is_mac)]
+    return min((step for step in better if step[1] > best), default=None, key=lambda step: (step[0], -step[1]))
+
+
+def _sized_search(conn: psycopg.Connection, req: Requirements, screen_size: str | None,
+                  options: dict) -> RecommendationResult:
     if screen_size not in SIZE_BANDS:
         return _search(conn, req, size=None, **options)
     sized = _search(conn, req, size=screen_size, **options)

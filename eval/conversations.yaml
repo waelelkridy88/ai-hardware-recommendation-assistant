@@ -297,3 +297,15 @@
       expect: {action: answer, about_products: true, budget_aed: 2000}
     - customer: هل لو رفعت السعر ل 2500 ممكن تديني مقترحات أحسن
       expect: {action: recommend, use_cases: [study], budget_aed: 2500, form_factor: laptop, ranking_status: ok}
+
+# Added 2026-12-25 from the third user session.
+- id: 26
+  title: Land surveyor, budget raised after an over-budget option, thanks (user session 3, 2026-12-25)
+  language: en
+  turns:
+    - customer: I am a land surveyor and want a laptop to my work within 3000 AED
+      expect: {action: recommend, use_cases: [cad], budget_aed: 3000, form_factor: laptop, ranking_status: over_budget_only, office_assumed: false}
+    - customer: what if I rais up the budget to 4000 AED
+      expect: {action: recommend, use_cases: [cad], budget_aed: 4000, ranking_status: ok}
+    - customer: Ok thank you
+      expect: {action: no_change}

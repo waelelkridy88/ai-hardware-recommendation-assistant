@@ -136,6 +136,11 @@ CLOSING: dict[Language, str] = {
     "en": "Great! I'm here if you need anything else.",
     "ar": "ممتاز! أنا هنا إذا احتجت أي شيء آخر.",
 }
+# After "thanks" the customer has finished: no new question (user session 3, 2026-12-25).
+AFTER_THANKS: dict[Language, str] = {
+    "en": "I'm here if you need anything else.",
+    "ar": "أنا هنا إذا احتجت أي شيء آخر.",
+}
 WHAT_TO_CHANGE: dict[Language, str] = {
     "en": "What would you like to change: the budget, the use or the device type?",
     "ar": "ماذا تريد أن تغيّر: الميزانية أم الاستخدام أم نوع الجهاز؟",
@@ -466,7 +471,7 @@ class Conversation:
     last_screen: str | None = None  # screen size behind the last recommendation
     office_note_shown: bool = False
     seen: tuple[Family, ...] = ()   # products shown for the current requirements
-    change_offered: bool = False    # the last reply asked whether to change anything (NO_CHANGE)
+    change_offered: bool = False    # the last reply offered more help (NO_CHANGE and the closings)
 
     def reset(self) -> None:
         self.requirements = empty_requirements(self.language)
@@ -492,7 +497,7 @@ class Conversation:
     def handle(self, message: str) -> Turn:
         self._notices: list[str] = []
         turn = self._respond(message)
-        self.change_offered = turn.action == "no_change" and turn.text == NO_CHANGE[turn.language]
+        self.change_offered = turn.action == "no_change"
         if turn.action == "recommend" and not turn.already_shown:
             turn = replace(turn, screen_size=self.screen)
         first = [greeting_line(message, turn.language), *(NOTICES[n][turn.language] for n in self._notices)]
@@ -558,6 +563,9 @@ class Conversation:
                             self.requirements.model_copy(update={"reply_language": self.language, "missing_info": []}),
                             (), restarted, already_shown=self.seen,
                             screen_size=None if relaxed else self.last_screen)
+            if thanks_only(message):
+                return Turn("no_change", self.language, AFTER_THANKS[self.language], (), self.requirements, (),
+                            restarted)
             if says_no or (self.change_offered and _YES_ONLY.search(message)):
                 text = NO_CHANGE if not self.change_offered else CLOSING if says_no else WHAT_TO_CHANGE
                 return Turn("no_change", self.language, text[self.language], (), self.requirements, (), restarted)
