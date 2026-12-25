@@ -250,3 +250,35 @@
       expect: {action: ask, asked: [budget, form_factor], use_cases: [study]}
     - customer: لابتوب
       expect: {action: recommend, use_cases: [study], form_factor: laptop, ranking_status: ok}
+
+# Added 2026-12-25 from the first planned user session: the budget was read as 3,000 (the 3 of
+# "3ayz"), "more options" got a question instead of products, and "no" was refused.
+- id: 22
+  title: Arabizi gaming budget, more options, then no (user session, 2026-12-25)
+  language: en
+  turns:
+    - customer: 3ayz laptop gaming 4000
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 4000, form_factor: laptop, ranking_status: ok, language: ar}
+    - customer: more options
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 4000, ranking_status: [ok, above_budget]}
+    - customer: "no"
+      expect: {action: no_change}
+    - customer: "no"
+      expect: {action: no_change}
+
+# The earlier Arabizi tests had budgets that start with 3, like "3ayez", which hid the mistake.
+- id: 23
+  title: Arabizi, a study laptop with a budget that does not start with 3
+  language: ar
+  turns:
+    - customer: 3ayza laptop lel deraasa budget 2500 dirham
+      expect: {action: recommend, use_cases: [study], budget_aed: 2500, form_factor: laptop, ranking_status: ok}
+    - customer: خيارات تانية
+      expect: {action: recommend, budget_aed: 2500, ranking_status: [ok, above_budget]}
+
+- id: 24
+  title: Arabizi, a gaming desktop for 7000
+  language: ar
+  turns:
+    - customer: 3awez pc lel gaming 7000
+      expect: {action: recommend, use_cases: [gaming], budget_aed: 7000, form_factor: desktop, ranking_status: ok}

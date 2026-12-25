@@ -28,6 +28,8 @@ Split extraction into two layers (`src/hw_assistant/`):
    - `guard_form_factor`: keep "laptop"/"desktop" only if the message names that device type.
    - `resolve_scope`: a `product_not_sold` request that names a laptop or desktop is in scope.
    - `clean_budget`: a non-positive amount is no budget.
+   - `check_budget` (added 2026-12-25): the budget must be a number the customer wrote, after a real
+     user's "3ayz laptop gaming 4000" was read as 3,000.
    - Invariant: `out_of_scope_reason` is null unless the scope is `out_of_scope`.
    - `derive_missing_info`: computed from the fields, so it is consistent and testable.
 

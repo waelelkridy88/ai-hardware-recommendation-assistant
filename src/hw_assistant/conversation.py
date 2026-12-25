@@ -25,7 +25,7 @@ from typing import Literal
 
 from hw_assistant.extraction import DEFAULT_MODEL, extract
 from hw_assistant.questions import asks_for_reasons, is_product_question
-from hw_assistant.ranking import RecommendationResult
+from hw_assistant.ranking import Family, RecommendationResult, family
 from hw_assistant.rules import canonical_brands, clean_message, detect_reply_language, screen_size, stated_uses
 from hw_assistant.schema import Requirements
 
@@ -129,6 +129,52 @@ NO_CHANGE: dict[Language, str] = {
     "en": "Would you like to change anything, such as the budget, the use or the device type?",
     "ar": "هل تريد تغيير شيء، مثل الميزانية أو الاستخدام أو نوع الجهاز؟",
 }
+# Short answers to NO_CHANGE (user session, 2026-12-25: "no" was refused as out of scope).
+CLOSING: dict[Language, str] = {
+    "en": "Great! I'm here if you need anything else.",
+    "ar": "ممتاز! أنا هنا إذا احتجت أي شيء آخر.",
+}
+WHAT_TO_CHANGE: dict[Language, str] = {
+    "en": "What would you like to change: the budget, the use or the device type?",
+    "ar": "ماذا تريد أن تغيّر: الميزانية أم الاستخدام أم نوع الجهاز؟",
+}
+_NO_ONLY = re.compile(
+    r"^\W*(?:no|nope|nah|nothing( else)?|no,? (?:thanks?|thank you|that'?s (?:all|it|fine))"
+    r"|that'?s (?:all|it)|i'?m (?:good|fine|done)|all good"
+    r"|لا|لأ|لاء|كلا|لا شكرا|لا شكراً|لا شكرًا|لا خلاص|خلاص|بس كده|بس كذا|لا شيء|ولا شي|ولا حاجة|كفاية)\W*$",
+    re.IGNORECASE,
+)
+_YES_ONLY = re.compile(
+    r"^\W*(?:yes|yeah|yep|yup|sure|yes,? please|نعم|ايوه|أيوه|ايوا|أيوا|ايوة|أيوة|اه|آه|أجل|اجل|إي|اي)\W*$",
+    re.IGNORECASE)
+# Nothing but a request for more products ("more options" got "would you like to change anything?"
+# in the same session). The whole message must match: "one more for work" or "more options from HP"
+# carries a new need, so the model reads it.
+_THINGS = r"(?:options?|choices?|suggestions?|recommendations?|products?|ones?|models?|laptops?|computers?|desktops?|devices?)"
+_MORE_OPTIONS = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|and|please|can you|could you|can i see|i want(?: to see)?|show(?: me)?|give me|suggest"
+    r"|do you have|have you got|is there|are there|any|some|see|the)\W+)*"
+    rf"(?:(?:more|other|another|different|additional|next)(?:\W+{_THINGS})?|(?:anything|something|what|nothing) else"
+    rf"|{_THINGS} more)(?:\W+(?:please|do you have|you have|available))*\W*$"
+    r"|^\W*(?:(?:طيب|طب|ممكن|ابي|ابغى|أبغى|أريد|اريد|عايز|عاوز|بدي|وريني|ورني|اعرض|اعرض لي|عندك|عندكم|هل|يوجد|في|فيه|هات|اقترح)\W+)*"
+    r"(?:(?:خيارات|اختيارات|أجهزة|اجهزة|حاجات|اقتراحات|لابتوبات|خيار|جهاز|حاجة|شي|شيء|واحد)\s+"
+    r"(?:أخرى|اخرى|أكثر|اكثر|أكتر|اكتر|تانية|تاني|ثانية|ثاني|آخر|اخر|غيرها|غيره|كمان|زيادة|إضافية|اضافية)"
+    r"|المزيد|غيرهم|غيرها|غيره|غير كده|غير كذا|غير هذا|غير هذي|غير ذلك|كمان)"
+    r"(?:\s+(?:من فضلك|لو سمحت|عندك|عندكم|من الخيارات|من الأجهزة))*\W*$",
+    re.IGNORECASE,
+)
+_LAPTOPS_NAMED = re.compile(r"laptop|لابتوب", re.IGNORECASE)
+_DESKTOPS_NAMED = re.compile(r"desktop", re.IGNORECASE)
+
+
+def asks_for_more(message: str, form_factor: str) -> bool:
+    """Only "show me more", and not of another device type than the one searched for."""
+    if (_LAPTOPS_NAMED.search(message) and form_factor == "desktop"
+            or _DESKTOPS_NAMED.search(message) and form_factor == "laptop"):
+        return False
+    return bool(_MORE_OPTIONS.search(message))
+
+
 _IGNORED_FOR_CHANGES = {"reply_language", "missing_info"}
 
 # Greetings are handled by code, not the model: the model labeled the same "كيف حالك" once
@@ -160,7 +206,7 @@ GREETING_REPLY: dict[str, dict[Language, str]] = {
 # code handles it: a friendly first line, and the turn goes on in scope (usually "no_change").
 # "Thanks, where is my order?" is not thanks-only, so it stays out of scope.
 _THANKS_ONLY = re.compile(
-    r"^\W*(thanks?( you)?( (so|very) much| a lot)?|thank u|thx|ty|cheers"
+    r"^\W*((ok(ay)?|great|perfect|good|cool|تمام|طيب|حلو|ممتاز|اوكي|أوكي)\W+)?(thanks?( you)?( (so|very) much| a lot)?|thank u|thx|ty|cheers"
     r"|شكرا|شكراً|شكرًا|شكرا جزيلا|شكراً جزيلاً|مشكور|مشكورة|تسلم|تسلمي|يسلمو|يعطيك العافية"
     r"|الله يعطيك العافية|جزاك الله خير|جزاك الله خيرا|جزاك الله خيراً|ميرسي|merci|shokran|mashkoor)\W*$",
     re.IGNORECASE,
@@ -392,6 +438,7 @@ class Turn:
     restarted: bool = False
     understood: Requirements | None = None   # what extraction read from THIS message alone
     above_budget: bool = False               # show the most affordable suitable products above the budget
+    already_shown: tuple[Family, ...] = ()   # "more options": leave these products out of the search
     screen_size: str | None = None           # small, medium or large, read by code (rules.screen_size)
     question: str | None = None              # a question about the shown products (questions.py answers it)
 
@@ -415,6 +462,8 @@ class Conversation:
     screen: str | None = None       # screen size asked for (small, medium, large)
     last_screen: str | None = None  # screen size behind the last recommendation
     office_note_shown: bool = False
+    seen: tuple[Family, ...] = ()   # products shown for the current requirements
+    change_offered: bool = False    # the last reply asked whether to change anything (NO_CHANGE)
 
     def reset(self) -> None:
         self.requirements = empty_requirements(self.language)
@@ -423,16 +472,25 @@ class Conversation:
         self.pending, self.budget_closed = (), False
         self.vague_work, self.office_note_shown = False, False
         self.screen, self.last_screen = None, None
+        self.seen, self.change_offered = (), False
 
     def record_result(self, status: str, top: dict | None, shown: RecommendationResult | None = None) -> None:
         """What the customer was shown: the search status, the best match (name, fit, why) and the
-        products themselves."""
-        self.last_status, self.last_top, self.last_shown = status, top, shown
+        products themselves. After "more options", the best match stays the one from the first
+        search, and an empty answer leaves the earlier products in place."""
+        families = tuple(family(r.product) for r in shown.items) if shown is not None else ()
+        if shown is not None and shown.more:
+            if shown.items:
+                self.last_status, self.last_shown = status, shown
+                self.seen += families
+            return
+        self.last_status, self.last_top, self.last_shown, self.seen = status, top, shown, families
 
     def handle(self, message: str) -> Turn:
         self._notices: list[str] = []
         turn = self._respond(message)
-        if turn.action == "recommend":
+        self.change_offered = turn.action == "no_change" and turn.text == NO_CHANGE[turn.language]
+        if turn.action == "recommend" and not turn.already_shown:
             turn = replace(turn, screen_size=self.screen)
         first = [greeting_line(message, turn.language), *(NOTICES[n][turn.language] for n in self._notices)]
         lines = [line for line in [*first, turn.text] if line]
@@ -477,8 +535,25 @@ class Conversation:
         size = screen_size(message)
         if size is not None:
             self.screen = None if size == "any" else size
+        says_no = bool(_NO_ONLY.search(message))
+        wants_more = False
+        if self.last_recommended is not None and self.last_question is None:
+            # Short follow-ups after the products, answered with no model call.
+            wants_more = asks_for_more(message, self.requirements.form_factor)
+            if wants_more and self.seen:
+                relaxed = self.last_shown is not None and self.last_shown.size_relaxed
+                return Turn("recommend", self.language, "", (),
+                            self.requirements.model_copy(update={"reply_language": self.language, "missing_info": []}),
+                            (), restarted, already_shown=self.seen,
+                            screen_size=None if relaxed else self.last_screen)
+            if says_no or (self.change_offered and _YES_ONLY.search(message)):
+                text = NO_CHANGE if not self.change_offered else CLOSING if says_no else WHAT_TO_CHANGE
+                return Turn("no_change", self.language, text[self.language], (), self.requirements, (), restarted)
         wants_above = bool(self.last_status in _DEAD_END and self.last_recommended is not None
-                           and self.requirements.budget_amount is not None and _ABOVE_BUDGET.search(message))
+                           and self.requirements.budget_amount is not None
+                           and (wants_more or _ABOVE_BUDGET.search(message)))
+        # "No" to "What is your budget?" means no preference; it is not a reason to refuse.
+        no_preference = bool(self.last_question and (says_no or _NO_PREFERENCE.search(message)))
 
         if greeting_only(message) and self.last_question:
             # A greeting does not answer the question: repeat it, without using up a round.
@@ -487,7 +562,8 @@ class Conversation:
                         (), restarted)
 
         # Nothing to extract from thanks or a greeting, so the model is not called (saves about 16 s).
-        nothing_to_read = thanks_only(message) or greeting_only(message)
+        nothing_to_read = (thanks_only(message) or greeting_only(message) or (says_no and no_preference)
+                           or (wants_more and wants_above))
         extracted = None if nothing_to_read else self.extractor(message, self.last_question)
         if extracted is not None:
             update = {"brand_preferences": canonical_brands(extracted.brand_preferences)}
@@ -506,7 +582,7 @@ class Conversation:
         if (extracted is not None and extracted.scope == "out_of_scope"
                 and not price_claim and not keep_need and not wants_above and size is None
                 and not (extracted.out_of_scope_reason == "off_topic" and _GREETING.search(message))
-                and not (self.last_question and _NO_PREFERENCE.search(message))):
+                and not no_preference):
             # Off-topic message: answer it, keep everything the customer told us so far.
             reply = OUT_OF_SCOPE.get(extracted.out_of_scope_reason or "", _CUSTOMER_SERVICE)
             return Turn("out_of_scope", self.language, reply[self.language], (),
@@ -522,7 +598,7 @@ class Conversation:
 
         missing = missing_items(self.requirements)
         to_ask = [item for item in missing if item not in self.asked][:MAX_ITEMS_PER_MESSAGE]
-        if "budget" in self.pending and _NO_PREFERENCE.search(message):
+        if "budget" in self.pending and no_preference:
             self.budget_closed = True
         if (to_ask == ["form_factor"] and "budget" in missing and "budget" in self.pending
                 and "use_case_details" not in missing and not self.budget_closed):

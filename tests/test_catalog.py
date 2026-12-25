@@ -146,3 +146,44 @@ def test_in_budget_products_beat_an_over_budget_one_of_the_right_size(conn):
     result = recommend(conn, req, screen_size="large")
     assert result.status == "ok" and result.size_relaxed
     assert all(r.product.price <= 4500 for r in result.items)
+
+
+# --- "More options" (user session, 2026-12-25) ---------------------------------------------------
+
+def test_more_options_go_through_the_budget_first_then_above_it_then_end(conn):
+    from hw_assistant.ranking import family, recommend
+    req = _study_laptop(4000).model_copy(update={"use_cases": ["gaming"]})
+    first = recommend(conn, req)
+    seen, statuses = [family(r.product) for r in first.items], []
+    for _ in range(100):
+        result = recommend(conn, req, already_shown=tuple(seen))
+        statuses.append(result.status)
+        assert result.more
+        if result.status == "no_more":
+            assert result.items == []
+            break
+        new = [family(r.product) for r in result.items]
+        assert new and not set(new) & set(seen) and len(set(new)) == len(new)
+        for r in result.items:
+            assert r.product.in_stock and r.product.type == "laptop" and r.product.gpu_tier >= 3
+            assert (r.product.price > 4000) == (r.over_budget_by_aed is not None)
+            assert result.status == "above_budget" or r.product.price <= 4600   # at most 15% over
+        if result.status == "ok":
+            over = [r.over_budget_by_aed is not None for r in result.items]
+            assert not over[0] and over == sorted(over) and sum(over) <= 1   # criterion 9
+            if len(new) < 3 and not any(over):    # nothing else suitable costs at most 15% more
+                left = find_products(conn, product_type="laptop", max_price=4600, limit=1000,
+                                     **{k: v for k, v in result.criteria.catalog_filters().items()
+                                        if k not in ("product_type", "max_price")})
+                assert {family(p) for p in left} <= set(seen) | set(new)
+        seen += new
+    assert statuses == sorted(statuses, key=["ok", "above_budget", "no_more"].index)
+    assert statuses[0] == "ok" and statuses[-1] == "no_more" and "above_budget" in statuses
+
+
+def test_more_options_keep_the_size(conn):
+    from hw_assistant.ranking import family, recommend
+    req = _study_laptop(4000)
+    first = recommend(conn, req, screen_size="medium")
+    more = recommend(conn, req, screen_size="medium", already_shown=tuple(family(r.product) for r in first.items))
+    assert more.items and all(Decimal("14.6") <= r.product.screen_inches <= Decimal("15.9") for r in more.items)

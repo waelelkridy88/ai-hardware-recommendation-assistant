@@ -171,7 +171,7 @@ function recommendations(event) {
   wrap.append(intro);
 
   event.items.forEach((item, index) => {
-    const card = el("article", index === 0 ? "rec top" : "rec");
+    const card = el("article", index === 0 && !event.more ? "rec top" : "rec");
     const head = el("div", "rec-head");
     const name = el("strong", null, item.name);
     name.dir = "ltr";          // product names are Latin, even in an Arabic reply
@@ -179,7 +179,7 @@ function recommendations(event) {
     const specs = el("p", "specs", specLine(item));
     specs.dir = "ltr";
     const labels = el("div", "labels");
-    if (index === 0) labels.append(el("span", "label", t.best));
+    if (index === 0 && !event.more) labels.append(el("span", "label", t.best));
     labels.append(el("span", "label", t.meets(item.fit_score)));
     if (item.over_budget_by_aed) labels.append(el("span", "label over", t.over(money(item.over_budget_by_aed))));
     const why = el("p", item.why ? "why" : "why pending", item.why || t.pending);

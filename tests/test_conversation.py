@@ -678,3 +678,99 @@ def test_a_customer_without_a_budget_is_not_asked_again():
     c, _ = chat({message: req(use_cases=["study"])})
     c.handle("hi")
     assert c.handle(message).asked == ("form_factor",)
+
+
+# --- "More options" and short answers (user session, 2026-12-25) --------------------------------
+
+from types import SimpleNamespace  # noqa: E402
+
+from hw_assistant.conversation import CLOSING, THANKS_REPLY, WHAT_TO_CHANGE, asks_for_more  # noqa: E402
+
+GAMING = req(use_cases=["gaming"], budget_amount=4000, budget_currency="AED", form_factor="laptop")
+
+
+def shown(*models, more=False, status="ok", size_relaxed=False):
+    items = [SimpleNamespace(product=SimpleNamespace(make="HP", model=m)) for m in models]
+    return SimpleNamespace(items=items, more=more, status=status, size_relaxed=size_relaxed)
+
+
+def after_products(**answers):
+    c, fake = chat({"gaming laptop 4000": GAMING, **answers})
+    c.handle("gaming laptop 4000")
+    c.record_result("ok", TOP, shown("A", "B", "C"))
+    return c, fake
+
+
+@pytest.mark.parametrize("message", [
+    "more options", "More options please", "show me more", "show me more laptops", "any other options?",
+    "do you have anything else?", "what else do you have?", "another one", "more",
+    "خيارات أخرى", "خيارات أكثر", "عندك غيرهم؟", "وريني حاجة تانية", "المزيد من فضلك", "في غيره؟", "ابي خيارات ثانية"])
+def test_more_options_searches_for_unseen_products_without_the_model(message):
+    c, fake = after_products()
+    calls = len(fake.contexts)
+    c.last_shown.items.clear()   # the question detector needs full products; not part of this test
+    turn = c.handle(message)
+    assert turn.action == "recommend" and len(fake.contexts) == calls
+    assert turn.already_shown == (("hp", "a"), ("hp", "b"), ("hp", "c"))
+    assert turn.requirements.budget_amount == 4000
+
+
+@pytest.mark.parametrize("message", [
+    "one more for work", "واحد كمان للشغل", "more options from HP", "more storage", "more RAM please",
+    "any other options under 3000", "something cheaper", "no", "show me more desktops", "4000"])
+def test_a_message_with_a_new_need_is_not_just_more_options(message):
+    assert not asks_for_more(message, "laptop")
+
+
+def test_more_options_remembers_every_batch_and_keeps_the_best_match():
+    c, _ = after_products()
+    c.record_result("ok", {"name": "D"}, shown("D", more=True))
+    assert c.seen[-1] == ("hp", "d") and len(c.seen) == 4 and c.last_top == TOP
+    c.record_result("no_more", None, shown(more=True))
+    assert [i.product.model for i in c.last_shown.items] == ["D"]
+    c.record_result("ok", TOP, shown("X"))      # a new search starts a new list
+    assert c.seen == (("hp", "x"),)
+
+
+def test_more_options_after_nothing_fits_goes_above_the_budget():
+    c, fake = chat({"gaming laptop 4000": GAMING})
+    c.handle("gaming laptop 4000")
+    c.record_result("no_match", None, shown(status="no_match"))
+    calls = len(fake.contexts)
+    turn = c.handle("more options")
+    assert turn.action == "recommend" and turn.above_budget and len(fake.contexts) == calls
+
+
+REFUSED = req(scope="out_of_scope", out_of_scope_reason="off_topic")
+
+
+@pytest.mark.parametrize("no, yes, language", [("no", "yes", "en"), ("No, thanks!", "yes please", "en"),
+                                               ("لا شكرا", "ايوه", "ar"), ("لا", "نعم", "ar")])
+def test_no_and_yes_after_would_you_like_to_change_anything(no, yes, language):
+    for answer, text in ((no, CLOSING), (yes, WHAT_TO_CHANGE)):
+        c, fake = after_products(**{no: REFUSED, yes: REFUSED})
+        c.last_shown = None
+        assert c.handle("thanks").text == THANKS_REPLY["en"] + "\n" + NO_CHANGE["en"]
+        calls = len(fake.contexts)
+        turn = c.handle(answer)
+        assert turn.action == "no_change" and turn.text == text[language] and len(fake.contexts) == calls
+
+
+def test_no_right_after_the_products_offers_a_change():
+    c, _ = after_products(no=REFUSED)
+    c.last_shown = None
+    assert c.handle("no").text == NO_CHANGE["en"]
+
+
+def test_no_to_a_question_means_no_preference_not_a_refusal():
+    c, fake = chat({"gaming laptop": req(use_cases=["gaming"], form_factor="laptop"), "no": REFUSED})
+    assert c.handle("gaming laptop").asked == ("budget",)
+    turn = c.handle("no")
+    assert turn.action == "recommend" and turn.assumptions == ("budget",)
+
+
+@pytest.mark.parametrize("message", ["ok thanks", "تمام شكرا", "great, thank you"])
+def test_thanks_after_ok_is_still_only_thanks(message):
+    c, fake = after_products()
+    c.last_shown, calls = None, len(fake.contexts)
+    assert c.handle(message).text.startswith(tuple(THANKS_REPLY.values())) and len(fake.contexts) == calls

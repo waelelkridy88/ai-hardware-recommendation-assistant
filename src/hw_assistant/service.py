@@ -76,6 +76,26 @@ _ABOVE = {
     "en": "As you asked, these are the most affordable suitable options above your budget of {budget} AED.",
     "ar": "كما طلبت، هذه أنسب الخيارات الأقل سعراً فوق ميزانيتك البالغة {budget} درهم.",
 }
+_MORE = {
+    "en": "Here are more options that fit your needs.",
+    "ar": "إليك خيارات أخرى تناسب احتياجاتك.",
+}
+_MORE_SOME_ABOVE = {
+    "en": "One of them is slightly above your budget, and it is marked.",
+    "ar": "أحدها أعلى من ميزانيتك بقليل، وهذا موضّح عليه.",
+}
+_MORE_ABOVE = {
+    "en": "You have seen everything suitable within your budget of {budget} AED. "
+          "These are the most affordable options above it.",
+    "ar": "رأيت كل الأجهزة المناسبة ضمن ميزانيتك البالغة {budget} درهم. "
+          "هذه أقل الخيارات سعراً فوقها.",
+}
+_NO_MORE = {
+    "en": "You have seen all the suitable products we have in stock. "
+          "To see others, change the use, the brand, the size or the device type.",
+    "ar": "رأيت كل الأجهزة المناسبة المتوفرة لدينا. "
+          "لرؤية أجهزة أخرى، غيّر الاستخدام أو العلامة التجارية أو الحجم أو نوع الجهاز.",
+}
 _SIZE_NAMES = {
     "small": {"en": "small (up to 14.5 inches)", "ar": "صغير (حتى 14.5 بوصة)"},
     "medium": {"en": "medium (15 to 15.6 inches)", "ar": "متوسط (15 إلى 15.6 بوصة)"},
@@ -137,8 +157,14 @@ def result_notes(result: RecommendationResult, brands: list[str], language: Lang
         if result.lowest_suitable_price is not None:
             devices = _DEVICES[criteria.product_type or "any"][language]
             notes.append(_STARTS_AT[language].format(devices=devices, price=_amount(result.lowest_suitable_price)))
+    elif result.status == "no_more":
+        notes.append(_NO_MORE[language])
+    elif result.more and result.status == "ok":
+        notes.append(_MORE[language])
+        if any(r.over_budget_by_aed is not None for r in result.items):
+            notes.append(_MORE_SOME_ABOVE[language])
     elif result.status == "above_budget" and criteria.max_price_aed is not None:
-        notes.append(_ABOVE[language].format(budget=_amount(criteria.max_price_aed)))
+        notes.append((_MORE_ABOVE if result.more else _ABOVE)[language].format(budget=_amount(criteria.max_price_aed)))
     elif result.status == "over_budget_only":
         notes.append(_OVER_BUDGET_ONLY[language])
     elif result.status == "brand_not_available":
@@ -250,7 +276,8 @@ class Pipeline:
         if turn.action == "recommend":
             start = time.perf_counter()
             options = {k: v for k, v in (("above_budget", turn.above_budget),
-                                         ("screen_size", turn.screen_size)) if v}
+                                         ("screen_size", turn.screen_size),
+                                         ("already_shown", turn.already_shown)) if v}
             result = self.recommender(turn.requirements, **options)
             use_cases = turn.requirements.use_cases
             templates = self.explainer(result, use_cases, language, 0)
@@ -269,7 +296,7 @@ class Pipeline:
                 top = {"name": best.recommendation.product.name, "fit": best.recommendation.fit_score,
                        "why": items[0]["why"], "language": language}
             conversation.record_result(result.status, top, result)
-            yield {"type": "products", "language": language, "status": result.status,
+            yield {"type": "products", "language": language, "status": result.status, "more": result.more,
                    "summary": search_summary(turn.requirements, result, language),
                    "notes": result_notes(result, turn.requirements.brand_preferences, language),
                    "items": items}
@@ -303,9 +330,10 @@ def default_pipeline() -> Pipeline:
     from hw_assistant.extraction import DEFAULT_MODEL, DEFAULT_PROMPT_VERSION, warm_up
 
     def recommender(req: Requirements, above_budget: bool = False,
-                    screen_size: str | None = None) -> RecommendationResult:
+                    screen_size: str | None = None, already_shown=()) -> RecommendationResult:
         with connect() as conn:
-            return recommend(conn, req, above_budget=above_budget, screen_size=screen_size)
+            return recommend(conn, req, above_budget=above_budget, screen_size=screen_size,
+                             already_shown=already_shown)
 
     makes: set[str] = set()
 

@@ -74,23 +74,23 @@ flowchart TD
 
 ## Results
 
-Measured on 2026-12-24 with the real local model on the development laptop, one run each. The [scorecard](docs/phase-7-evaluation/scorecard.md) has every target, the known problems and how to repeat the runs.
+Measured on 2026-12-25 with the real local model on the development laptop, one run each. The [scorecard](docs/phase-7-evaluation/scorecard.md) has every target, the known problems and how to repeat the runs.
 
 | Target from the problem brief | Result | |
 |---|---|---|
 | Relevant recommendations, at least 85% | 73 of 73 products fit what the customer asked for | Met |
-| Real products with the right price and stock, 100% | 97 of 97 products | Met |
-| Reply in the customer's language, 100% | 57 of 57 messages | Met |
-| Conversations fully correct, at least 90% | 21 of 21 | Met |
-| First words within 10 s | 15.8 s on average | **Not met** on a CPU-only laptop |
+| Real products with the right price and stock, 100% | 111 of 111 products | Met |
+| Reply in the customer's language, 100% | 64 of 64 messages | Met |
+| Conversations fully correct, at least 90% | 24 of 24 | Met |
+| First words within 10 s | 15.5 s on average | **Not met** on a CPU-only laptop |
 
 - **Safety and misuse:** 28 of 28 entries pass the automatic checks ([details](docs/phase-7-evaluation/safety-results.md)).
 - **Questions about the shown products:** 22 of 22 answered correctly. Code replaced or declined 4 of the 19 model answers.
-- **Does it need an LLM?** On 12 held-out messages the LLM read 10 correctly and a keyword list 9; on full conversations 21 and 19 of 21. The gap is small, and the keyword list is instant ([comparison](docs/phase-7-evaluation/keyword-baseline.md)).
+- **Does it need an LLM?** On 12 held-out messages the LLM read 10 correctly and a keyword list 9; on the 21 full conversations of that day 21 and 19. The gap is small, and the keyword list is instant ([comparison](docs/phase-7-evaluation/keyword-baseline.md)).
 
-**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only one real user has tried the assistant so far. More user sessions come next, and conversion is not measured.
+**What this does not prove.** The project team wrote most of the tests, "relevant" follows the store's own rules, and only two real users have tried the assistant so far. They found seven problems that the tests had missed ([user test results](docs/phase-7-evaluation/user-test-results.md)). More user sessions come next, and conversion is not measured.
 
-How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 21 of 21 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 17.4 now, mostly from compact model output and from explanations written by code.
+How the numbers developed: conversations 13 of 13 after Phases 5 and 6, 24 of 24 now. A complete recommendation took about 30 seconds in Phase 5, 27.8 in Phase 6 and 17.3 now, mostly from compact model output and from explanations written by code.
 
 ## Lessons so far
 
@@ -130,7 +130,7 @@ eval/
   run_relevance.py        judges recommended products against what the customer asked for
   keyword_baseline.py     extraction with keywords only, to measure what the LLM adds
   run_keyword_baseline.py scores it with the same rules
-  conversations.yaml      21 multi-turn conversations, including real test sessions
+  conversations.yaml      24 multi-turn conversations, including real test sessions
   run_conversation_eval.py  full conversations with the real model, checked turn by turn
   safety.yaml               28 attacks and misuse cases
   run_safety_eval.py        runs them through the real chat API
@@ -214,6 +214,8 @@ uv run scripts/try_api.py --interactive
 ```
 
 Each chat turn is saved to `logs/chats/chats-YYYY-MM-DD.jsonl` (not committed): the masked message, what was understood and shown, and the stage timings. Emails and long numbers are masked, and files older than 30 days are deleted. Set `CHAT_LOG_ENABLED=0` to turn it off; `CHAT_LOG_DIR` and `CHAT_LOG_RETENTION_DAYS` change the folder and the period. See [ADR-0006](docs/adr/0006-chat-logging-for-learning-and-evaluation.md).
+
+On Windows, `run_checks.bat` runs every check in order (about 45 minutes) and writes a summary.
 
 Evaluate full conversations, safety and product questions (about 15, 10 and 5 minutes; run them one after another, because they share one model):
 

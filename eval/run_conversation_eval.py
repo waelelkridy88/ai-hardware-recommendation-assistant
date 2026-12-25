@@ -142,7 +142,7 @@ def run_conversation(conn, makes, conversation: dict, extractor) -> dict:
         if turn.action == "recommend":
             start = time.perf_counter()
             result = recommend(conn, turn.requirements, above_budget=turn.above_budget,
-                               screen_size=turn.screen_size)
+                               screen_size=turn.screen_size, already_shown=turn.already_shown)
             first_words += time.perf_counter() - start
             status = result.status
             explained = explain(result, turn.requirements.use_cases, turn.language, makes)

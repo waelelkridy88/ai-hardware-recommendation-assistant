@@ -207,3 +207,52 @@ def test_zero_weight_and_battery_mean_no_limit():
 def test_stated_uses(text, uses):
     from hw_assistant.rules import stated_uses
     assert stated_uses(text) == uses
+
+
+# --- Budget check (user session, 2026-12-25) ---------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+import yaml  # noqa: E402
+
+from hw_assistant.extraction import normalize  # noqa: E402
+from hw_assistant.rules import check_budget, written_amounts  # noqa: E402
+
+
+@pytest.mark.parametrize("text, amounts", [
+    ("3ayz laptop gaming 4000", [4000]),
+    ("AED5000", [5000]), ("5000aed", [5000]), ("4000درهم", [4000]), ("$2000", [2000]), ("b4000", [4000]),
+    ("5,500 AED", [5500]), ("4 000 aed", [4000]), ("4.000 AED", [4000]), ("5k", [5000]), ("3.5k", [3500]),
+    ("5 آلاف", [5000]), ("between 3000 and 4000", [3000, 4000]),
+    ("I edit 4K videos, budget $2000", [2000]), ("RTX 4090, 64 GB RAM, 4500", [4500]),
+    ("Ryzen 7 8845HS 16GB 512 GB", []), ("less than 1.3 kg", []), ("مش أكثر من 1.3 كيلو", []),
+])
+def test_written_amounts(text, amounts):
+    assert written_amounts(text) == amounts
+
+
+@pytest.mark.parametrize("text, model, expected", [
+    ("3ayz laptop gaming 4000", 3000, 4000),       # the session: 3 from "3ayz" went into the price
+    ("3ayez laptop lel gaming w el budget 3500 dirham", 3500, 3500),
+    ("laptop between 3000 and 4000", 7000, None),  # which one is not clear: ask
+    ("3ayz laptop lel gaming", 3000, None),        # no amount written at all
+    ("5", 5000, 5000),
+    ("عايزة لابتوب حجم وسط وميزانيه ف حدود الالف", 1000, 1000),
+    ("خمستلاف درهم", 5000, 5000), ("ميزانيتي ألفين", 2000, 2000), ("two thousand dirhams", 2000, 2000),
+    ("الفيديو مهم", 3000, None),                   # "الف" inside a word is not a number
+])
+def test_budget_must_be_a_number_the_customer_wrote(text, model, expected):
+    assert check_budget(model, "AED", text) == (expected, "AED" if expected else None)
+
+
+def test_the_check_keeps_every_correct_budget_in_the_test_sets():
+    """The rule may only correct wrong readings: every labeled budget must pass unchanged."""
+    folder, checked = Path(__file__).resolve().parents[1] / "eval", 0
+    for name in ("scenarios", "holdout"):
+        for s in yaml.safe_load((folder / f"{name}.yaml").read_text(encoding="utf-8")):
+            amount = s["expected"].get("budget_amount")
+            message = "\n".join(s["turns"])
+            if amount is not None:
+                checked += 1
+                assert check_budget(amount, "AED", normalize(message))[0] == amount, message
+    assert checked >= 10

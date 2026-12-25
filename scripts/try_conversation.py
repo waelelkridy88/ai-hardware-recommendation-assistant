@@ -108,7 +108,8 @@ def show_turn(conn, conversation: Conversation, message: str) -> None:
         for line in turn.text.splitlines():
             print(f"  {line}")
     if turn.action == "recommend":
-        result = recommend(conn, turn.requirements)
+        result = recommend(conn, turn.requirements, above_budget=turn.above_budget, screen_size=turn.screen_size,
+                           already_shown=turn.already_shown)
         if turn.assumptions:
             print(f"  assumed: {', '.join(turn.assumptions)}")
         print(f"  ranking status: {result.status}")

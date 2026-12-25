@@ -339,3 +339,30 @@ def test_size_notes():
     assert "Laptop screen size: medium (15 to 15.6 inches), as you asked." in result_notes(applied, [], "en")
     relaxed = replace(RESULT, screen_size="small", size_relaxed=True)
     assert any("No laptop with a small (up to 14.5 inches) screen" in n for n in result_notes(relaxed, [], "en"))
+
+
+# --- "More options" (user session, 2026-12-25) ---------------------------------------------------
+
+@pytest.mark.parametrize("status, items, text", [
+    ("ok", True, "more options that fit"), ("above_budget", True, "everything suitable within your budget"),
+    ("no_more", False, "all the suitable products we have")])
+def test_more_options_say_what_is_shown(status, items, text):
+    criteria = replace(RESULT.criteria, max_price_aed=Decimal(4000))
+    result = replace(RESULT, status=status, more=True, criteria=criteria, items=RESULT.items if items else [])
+    assert text in " ".join(result_notes(result, [], "en"))
+
+
+def test_more_options_turn_leaves_out_the_shown_products():
+    calls = []
+
+    class More(Fakes):
+        def recommender(self, requirements, already_shown=()):
+            calls.append(already_shown)
+            return replace(RESULT, more=bool(already_shown))
+
+    c = client(More({"gaming laptop 5000": GAMING_5000}))
+    sid = new(c)
+    first = next(e for e in send(c, sid, "gaming laptop 5000") if e["type"] == "products")
+    second = next(e for e in send(c, sid, "more options") if e["type"] == "products")
+    assert first["more"] is False and second["more"] is True
+    assert calls[0] == () and len(calls[1]) == len(RESULT.items)

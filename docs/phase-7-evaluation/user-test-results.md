@@ -95,3 +95,45 @@ of 0. Only the full regression run caught this; the new cases alone passed.
 Full conversation eval with `v7-jobs-scoped` (2026-12-22, 21:51): **19/19 conversations, 49/49
 turns**, language 49/49, product integrity 32/32 turns and 88 products, extraction 15.4 seconds
 on average, complete recommendation 28.0 seconds. #15 now gives `[programming]` alone.
+
+## Session P1 (2026-12-25)
+
+One gaming request in Arabizi, 3 turns, then the customer left without a usable answer. The
+participant's profile and the observer's notes still have to be added.
+
+| Turn | Customer | Assistant |
+|---|---|---|
+| 1 | 3ayz laptop gaming 4000 | Read the budget as **3,000**, said nothing fits, showed one laptop at 3,299 AED |
+| 2 | more options | "Would you like to change anything?" |
+| 3 | no | Refused as out of scope |
+
+### Findings
+
+| # | Finding | Severity | Decision |
+|---|---|---|---|
+| 5 | The budget was wrong. "3ayz" and "3ayez" with 4000 both gave 3,000, and "ayz" gave 4,000, so the 3 that stands for ع probably went into the price. With 4,000 the customer would have seen three laptops within the budget. | Critical | Fixed |
+| 6 | "More options" did not show any. | Serious | Fixed |
+| 7 | "No", an answer to the assistant's own question, was refused as out of scope. | Serious | Fixed |
+
+**Why no test found it:** the Arabizi conversation in the test set had a budget of 3,500, which also
+starts with 3. The safety set has one with 4,000, which is read correctly: it says "el budget 4000
+AED". The mistake appears in very short messages, where nothing but the number marks the budget.
+
+### Fixes made on 2026-12-25
+
+- **Budget check** (`rules.check_budget`): a budget must be a number the customer wrote. If the
+  model returns another one, code uses the written amount when there is exactly one; otherwise it
+  drops the budget and the assistant asks. Digits inside Arabizi words and hardware numbers ("16 GB",
+  "RTX 4090", "4K videos") do not count. Amounts in words ("ألفين") are not checked.
+- **"More options"** (`conversation.asks_for_more`, `ranking._more`): shows products not seen yet,
+  with no model call. Products within the budget come first. If fewer than three are left, one
+  labeled product up to 15% above the budget is added (criterion 9). If none is left, the most
+  affordable ones above the budget are shown, labeled. At the end the assistant says that it has
+  shown everything suitable.
+- **Short answers**: "no" and "yes" after "would you like to change anything?" get a fitting reply
+  at once. "No" to "what is your budget?" means no preference.
+- New permanent conversations: #22 (this session), #23 and #24 (Arabizi budgets of 2,500 and 7,000).
+
+**Checks after the fixes** (2026-12-25): conversations 24/24, safety 28/28, product questions 22/22,
+relevance 73/73, unit tests 624. The 44 single-message scenarios gave exactly the same output as the
+day before (29/32 and 10/12), and the 21 older conversations the same products.

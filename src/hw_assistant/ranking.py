@@ -13,6 +13,7 @@ produced here (Phase 5). Decisions agreed on 2026-12-16:
    product, whatever their fit (2026-12-24). They are not removed: some CAD programs run on a Mac.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Literal
@@ -35,7 +36,10 @@ SIZE_BANDS: dict[str, tuple[Decimal | None, Decimal | None]] = {
     "large": (Decimal("16.0"), None),            # 16 inches or more
 }
 
-Status = Literal["ok", "over_budget_only", "no_match", "brand_not_available", "above_budget"]
+Status = Literal["ok", "over_budget_only", "no_match", "brand_not_available", "above_budget", "no_more"]
+
+
+Family = tuple[str, str]   # make and model, lower case
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,12 @@ class RecommendationResult:
     lowest_suitable_price: Decimal | None = None
     screen_size: str | None = None   # the size the customer asked for
     size_relaxed: bool = False       # no product of that size fitted, so other sizes are shown
+    more: bool = False               # the customer asked for more options than those already shown
+
+
+def family(product: Product) -> Family:
+    """Versions of one model (more RAM, more storage) are one family: only one of them is shown."""
+    return product.make.lower(), product.model.lower()
 
 
 def specs_met(product: Product, recommended: Specs) -> tuple[str, ...]:
@@ -93,10 +103,9 @@ def rank(candidates: list[Product], criteria: SearchCriteria, priorities: list[s
                                                 sort_key(p, criteria.recommended, priorities)))
     picked, seen = [], set()
     for product in ordered:
-        family = (product.make.lower(), product.model.lower())
-        if family in seen:
+        if family(product) in seen:
             continue
-        seen.add(family)
+        seen.add(family(product))
         picked.append(product)
         if len(picked) == top_n:
             break
@@ -135,10 +144,17 @@ def _brand_filter(products: list[Product], brands: list[str]) -> list[Product]:
 
 def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAULT_TOP_N,
               include_over_budget: bool = False, criteria: SearchCriteria | None = None,
-              above_budget: bool = False, screen_size: str | None = None) -> RecommendationResult:
+              above_budget: bool = False, screen_size: str | None = None,
+              already_shown: Collection[Family] = ()) -> RecommendationResult:
     """`screen_size` (small, medium, large) filters laptops by screen. When no product of that
     size fits, the search runs again without it and says so (size_relaxed): a customer is better
-    served by a near match than by "nothing fits" over a soft preference."""
+    served by a near match than by "nothing fits" over a soft preference.
+
+    `already_shown`: the customer asked for more options, so these product families are left out
+    (see _more)."""
+    if already_shown:
+        size = screen_size if screen_size in SIZE_BANDS else None
+        return replace(_more(conn, req, size, already_shown, top_n), screen_size=size)
     options = dict(top_n=top_n, include_over_budget=include_over_budget, criteria=criteria,
                    above_budget=above_budget)
     if screen_size not in SIZE_BANDS:
@@ -153,6 +169,42 @@ def recommend(conn: psycopg.Connection, req: Requirements, *, top_n: int = DEFAU
     if plain.items and (plain.status == "ok" or not sized.items):
         return replace(plain, screen_size=screen_size, size_relaxed=True)
     return replace(sized, screen_size=screen_size)
+
+
+def _more(conn: psycopg.Connection, req: Requirements, size: str | None,
+          already_shown: Collection[Family], top_n: int) -> RecommendationResult:
+    """The next products the customer has not seen (user session, 2026-12-25): first the rest within
+    the budget, best fit first. When fewer than `top_n` are left, one product at most 15% above
+    the budget is added (problem brief, criterion 9). When none is left within the budget, the most
+    affordable ones above it are shown, whatever their price. Every product above the budget is
+    labeled with how much it is over. When nothing is left at all, the status is "no_more"."""
+    criteria = build_criteria(req)
+    priorities = [p for p in req.priorities if p in _RANKABLE_PRIORITIES]
+    ignored = [p for p in req.priorities if p not in _RANKABLE_PRIORITIES]
+    unlimited = dict(criteria.catalog_filters(), max_price=None)
+    unseen = [p for p in _brand_filter(_find(conn, size, **unlimited, limit=1000), req.brand_preferences)
+              if family(p) not in already_shown]
+    budget = criteria.max_price_aed
+    within = [p for p in unseen if budget is None or p.price <= budget]
+    status: Status = "ok" if within else "above_budget" if unseen else "no_more"
+    picked = rank(within, criteria, priorities, top_n)
+    if budget is not None and len(picked) < top_n:
+        names = {family(p) for p in picked}
+        limit = budget * OVER_BUDGET_LIMIT if picked else None
+        above = [p for p in unseen if p.price > budget and family(p) not in names
+                 and (limit is None or p.price <= limit)]
+        room = 1 if picked else top_n
+        picked += rank(_cheapest_families(above, room), criteria, priorities, room)
+    return RecommendationResult(status, [_recommendation(p, criteria) for p in picked], criteria, ignored,
+                                more=True)
+
+
+def _cheapest_families(products: list[Product], top_n: int) -> list[Product]:
+    """The cheapest product of each family, for the `top_n` cheapest families."""
+    cheapest: dict[Family, Product] = {}
+    for product in sorted(products, key=lambda p: (p.price, p.id)):
+        cheapest.setdefault(family(product), product)
+    return list(cheapest.values())[:top_n]
 
 
 def _search(conn: psycopg.Connection, req: Requirements, *, size: str | None, top_n: int,
@@ -172,14 +224,7 @@ def _search(conn: psycopg.Connection, req: Requirements, *, size: str | None, to
                                           req.brand_preferences) if p.price > budget]
         # The cheapest product of each family, so the lowest price shown is the one the
         # "start at" note gave.
-        cheapest, seen = [], set()
-        for product in sorted(above, key=lambda p: (p.price, p.id)):
-            family = (product.make.lower(), product.model.lower())
-            if family not in seen:
-                seen.add(family)
-                cheapest.append(product)
-            if len(cheapest) == top_n:
-                break
+        cheapest = _cheapest_families(above, top_n)
         items = [_recommendation(p, criteria) for p in rank(cheapest, criteria, priorities, top_n)]
         return RecommendationResult("above_budget" if items else "no_match", items, criteria, ignored)
 
@@ -192,8 +237,7 @@ def _search(conn: psycopg.Connection, req: Requirements, *, size: str | None, to
         over = [p for p in _brand_filter(_find(conn, size, **stretch, limit=1000), req.brand_preferences)
                 if p.price > budget]
         best = rank(over, criteria, priorities, top_n=1)
-        if best and (best[0].make.lower(), best[0].model.lower()) not in {
-                (r.product.make.lower(), r.product.model.lower()) for r in items}:
+        if best and family(best[0]) not in {family(r.product) for r in items}:
             items.append(_recommendation(best[0], criteria))
 
     if items:

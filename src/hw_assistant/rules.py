@@ -113,6 +113,63 @@ def clean_budget(amount: float | None, currency: str | None) -> tuple[float | No
     return amount, currency
 
 
+# --- Budget check (user session, 2026-12-25) --------------------------------------------------
+# "3ayz laptop gaming 4000" was read as a budget of 3,000: the model mixed the Arabizi 3 (ع) into
+# the price. A budget must therefore be a number the customer wrote.
+_CURRENCY = r"(?:aed|usd|dhs?|egp|sar|eur|dirhams?|dollars?)"
+_WRITTEN_NUMBER = re.compile(
+    rf"(?<![A-Za-z\d.,٬])(?:{_CURRENCY}|bi|be|b)?"      # "AED5000", and Arabizi "b4000" (for 4000)
+    r"(\d{1,3}(?:[,٬]\d{3})+|\d{1,3} 000|\d+)(\.\d+)?"
+    rf"(?:\s?(k|thousand|grand|آلاف|الاف|ألف|الف)(?![A-Za-z\u0600-\u06FF])|(?=\s?{_CURRENCY}\b)|(?![A-Za-z\d]))",
+    re.IGNORECASE,
+)
+# Amounts in words ("الف", "two thousand") cannot be compared with digits, so the model is trusted.
+_AMOUNT_WORDS = re.compile(
+    r"\b(hundred|thousand|grand|alf|alfein|alfen|alaf|talaf|\w*talaf)\b"
+    r"|(?<!\w)[وبل]?(?:ال)?(?:[أا]لف(?:ين)?|[آا]لاف|مي[ةه]|مئ[ةه]|مائ[ةه]|م[يئ]تين|\w*(?:ميه|مية|مئة|مائة|تلاف|تالاف))(?!\w)",
+    re.IGNORECASE,
+)
+# Numbers that are not money: sizes, weights, counts and part names.
+_UNIT_AFTER = re.compile(
+    r"\s*(?:gb|tb|mb|kg|kilo|inch|inches|hz|ghz|hours?|hrs|%|\"|gb ram|كيلو|كجم|بوصة|انش|إنش|جيجا|جيجابايت|تيرا|ساعة|ساعات"
+    r"|(?:videos?|footage|resolution|screen|monitor|display|editing|فيديو|شاشة)\b)", re.IGNORECASE)
+_PART_BEFORE = re.compile(r"(?:rtx|gtx|rx|core|ryzen|radeon|geforce|windows|intel|ultra)\W*(?:\d\W+)?$", re.IGNORECASE)
+MIN_LIKELY_BUDGET = 100
+
+
+def written_amounts(text: str) -> list[float]:
+    """Numbers in the message that can be an amount of money, in order. Digits inside Arabizi
+    words ("3ayz") and hardware numbers ("16 GB", "RTX 4090", "4K videos") are not included."""
+    amounts: list[float] = []
+    for m in _WRITTEN_NUMBER.finditer(text):
+        if _UNIT_AFTER.match(text, m.end()) or _PART_BEFORE.search(text[:m.start()]):
+            continue
+        value = float(re.sub(r"[,٬ ]", "", m.group(1)) + (m.group(2) or ""))
+        if m.group(3):
+            value *= 1000
+        elif m.group(2) and len(m.group(2)) == 4:
+            value *= 1000    # "4.000" is how some people write four thousand
+        if value not in amounts:
+            amounts.append(value)
+    return amounts
+
+
+def check_budget(amount: float | None, currency: str | None, text: str) -> tuple[float | None, str | None]:
+    """Keep the model's budget only when the customer wrote that number. Otherwise use the one
+    amount they did write; when that is not clear, drop the budget, so the assistant asks for it."""
+    if amount is None or _AMOUNT_WORDS.search(text):
+        return amount, currency
+    written = written_amounts(text)
+    if amount in written:
+        return amount, currency
+    likely = [value for value in written if value >= MIN_LIKELY_BUDGET]
+    if len(likely) == 1:
+        return likely[0], currency
+    if not likely and amount / 1000 in written:
+        return amount, currency     # "5" as the answer to the budget question, read as 5,000
+    return None, None
+
+
 def positive_or_none(value: float | None) -> float | None:
     """A weight or battery limit must be positive. Prompt v7 filled 0 for "Hi, I need a new
     computer", and a weight limit of 0 kg filtered out every product (eval, 2026-12-22)."""
@@ -126,6 +183,7 @@ def derive_requirements(extraction: LLMExtraction, text: str) -> Requirements:
     if scope != "out_of_scope":
         reason = None  # schema invariant: a reason only belongs to out-of-scope requests
     budget_amount, budget_currency = clean_budget(extraction.budget_amount, extraction.budget_currency)
+    budget_amount, budget_currency = check_budget(budget_amount, budget_currency, text)
     data = extraction.model_dump()
     data.update(
         scope=scope,
