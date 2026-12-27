@@ -1,6 +1,6 @@
 # Recommendations for the AI-Powered Hardware Recommendation Assistant
 
-These recommendations are intended to guide the project before moving into architecture and implementation. The project is a hands-on learning exercise for transitioning from Software Engineering to a Forward Deployed Engineer (FDE) role.
+These recommendations are intended to guide the project before moving into architecture and implementation. The project is a hands-on learning exercise for practicing Forward Deployed Engineer (FDE) work.
 
 ## 1. Start Without Training or Fine-Tuning an LLM
 

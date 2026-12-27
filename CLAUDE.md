@@ -4,7 +4,7 @@
 
 My goal is to learn and gain practical experience in the responsibilities and tasks of a **Forward Deployed Engineer (FDE)**.
 
-I have over 16 years of experience as a Software Engineer, and I want to transition my career into a Forward Deployed Engineer role.
+I have over 16 years of experience as a Software Engineer, and I want to practice Forward Deployed Engineer work.
 
 I intend to use this project as a hands-on learning experience to understand how to identify real-world business problems, design AI-powered solutions, integrate AI models with existing systems, and deliver practical solutions that address users' needs.
 
@@ -132,7 +132,7 @@ Any proposed external deployment must clearly identify its limitations, resource
 
 ### 6.4. Learning-Oriented Implementation
 
-Since this project is also intended to help me transition from Software Engineering to a Forward Deployed Engineer role:
+Since this project is also intended to help me practice Forward Deployed Engineer work:
 
 - Explain the purpose of each component and why it is needed.
 - Explain architectural decisions and discuss alternative approaches.
