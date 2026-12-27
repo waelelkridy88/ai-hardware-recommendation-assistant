@@ -29,6 +29,7 @@ figure { margin: 4mm 0 5mm; break-inside: avoid; } figcaption { font-size: 8.8pt
 svg { display: block; width: 100%; } svg text { font-family: "Segoe UI", Arial, sans-serif; }
 code { font: 9pt Consolas, monospace; color: #2a565c; }
 .cover.end { break-before: page; break-after: auto; }
+.shot { display: block; width: 100%; border: .5pt solid #cfdcdd; border-radius: 1.5mm; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; align-items: start; } .pair figure { margin-top: 0; }
 </style></head><body>
 
 <div class="cover">
@@ -65,6 +66,13 @@ code { font: 9pt Consolas, monospace; color: #2a565c; }
 </svg>
 <figcaption>Figure 1. The lifecycle. Steps 4, 5 and 6 repeated many times. The other steps happened mostly once.</figcaption>
 </figure>
+
+<h2 style="break-before:page;border-top:none;margin-top:0">See it working</h2>
+<p class="lead">These pictures show one conversation with Version 1, recorded for this document. The first message comes from a real user session. It is Arabic in Latin letters: "I want a gaming laptop, 4000".</p>
+<figure><img class="shot" src="images/store-chat.png" alt="The store page with the chat open. The assistant searched for gaming laptops up to 4,000 AED and suggests an MSI laptop for 3,999 AED."><figcaption>The assistant answers in Arabic. It repeats what it understood, says where better matches start, and explains its first suggestion.</figcaption></figure>
+<div class="pair"><figure><img class="shot" src="images/chat-question.png" alt="Follow-up question in Arabic and the answer."><figcaption>"Why is the first better than the second?" The AI answers: a stronger graphics unit, and lighter. Code gives it the facts and checks the answer.</figcaption></figure>
+<figure><img class="shot" src="images/chat-false-price.png" alt="The assistant refuses to state a false price."><figcaption>A request for a false price is refused. Prices come only from the database.</figcaption></figure></div>
+<p>A reply takes about 10 to 30 seconds on the project laptop. The pictures do not show this waiting time.</p>
 
 <h2 style="break-before:page;border-top:none;margin-top:0">1. Get the problem</h2>
 <p>Many people who buy a computer do not know which processor, graphics card or memory they need. They spend hours comparing, postpone the purchase, or buy the wrong device. For a store, that means abandoned carts, repeated support questions and returns.</p>
