@@ -4,7 +4,7 @@ A conversational assistant that helps non-technical customers of a UAE electroni
 
 This is a hands-on learning project for the **Forward Deployed Engineer (FDE)** role: start from a business problem, design within real constraints, integrate an LLM with existing systems and data, and prove the result with measurements.
 
-**Start here:** [How the project was built](docs/project-lifecycle.pdf), a 7-page PDF from the customer's problem to the evaluation after each change.
+**Start here:** [How the project was built](docs/project-lifecycle.pdf), a 9-page PDF from the customer's problem to the evaluation after each change.
 
 ## The problem
 

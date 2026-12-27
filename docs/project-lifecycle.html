@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>How the AI Hardware Advisor was built: the project lifecycle</title>
+<title>AI-Powered Hardware Recommendation Assistant: the project lifecycle</title>
 <meta name="author" content="Wael Elkridy">
 <style>
 @page { size: A4; margin: 15mm 17mm 16mm;
@@ -13,8 +13,11 @@ h2 { font-size: 16pt; line-height: 1.25; color: #19363d; margin: 5.5mm 0 1.8mm; 
 h3 { font-size: 11.5pt; color: #2a565c; margin: 5mm 0 1.5mm; break-after: avoid; }
 p { margin: 0 0 2.6mm; orphans: 3; widows: 3; }
 ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; } li { margin-bottom: 1mm; }
-.top { background: linear-gradient(200deg, #2f6067, #1d3d44); color: #e3efee; border-radius: 4mm; padding: 9mm 9mm 7mm; border-bottom: 2pt solid #ec9066; }
-.top p { margin: 0 0 1.5mm; } .top .by { font-size: 9pt; color: #c4e0de; margin-top: 4mm; }
+@page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+.cover { page: cover; break-after: page; height: 297mm; padding: 62mm 24mm 24mm; display: flex; flex-direction: column; background: linear-gradient(200deg, #2f6067, #1d3d44); color: #e3efee; }
+.cover p { margin: 0; } .cover .kind { font-size: 12pt; font-weight: 600; color: #ec9066; margin-bottom: 7mm; }
+.cover h1 { font-size: 35pt; line-height: 1.16; margin: 0 0 9mm; } .cover .sub { font-size: 14pt; line-height: 1.5; max-width: 140mm; color: #c4e0de; }
+.cover .who { margin-top: auto; border-top: 2pt solid #ec9066; padding-top: 6mm; font-size: 10.5pt; line-height: 1.6; color: #c4e0de; } .cover .who .name { font-size: 20pt; font-weight: 600; color: #fff; margin-bottom: 2mm; }
 table { width: 100%; border-collapse: collapse; font-size: 8.8pt; line-height: 1.36; margin: 1.5mm 0 3.2mm; }
 th { text-align: left; background: #2a565c; color: #fff; font-weight: 600; padding: 1.35mm 2mm; }
 td { padding: 1.35mm 2mm; border-bottom: .5pt solid #cfdcdd; vertical-align: top; }
@@ -25,19 +28,22 @@ td b { color: #19363d; } .n { white-space: nowrap; }
 figure { margin: 4mm 0 5mm; break-inside: avoid; } figcaption { font-size: 8.8pt; color: #55696d; margin-top: 1.5mm; }
 svg { display: block; width: 100%; } svg text { font-family: "Segoe UI", Arial, sans-serif; }
 code { font: 9pt Consolas, monospace; color: #2a565c; }
+.cover.end { break-before: page; break-after: auto; }
 </style></head><body>
 
-<div class="top">
-<h1>How the AI Hardware Advisor was built</h1>
-<p>The project lifecycle, from the customer's problem to the evaluation after every change</p>
-<p class="by">Wael Elkridy · Forward Deployed Engineer training project · Version 1<br>github.com/waelelkridy88/ai-hardware-recommendation-assistant</p>
+<div class="cover">
+<p class="kind">Forward Deployed Engineer training project</p>
+<h1>AI-Powered Hardware Recommendation Assistant</h1>
+<p class="sub">How it was built: the project lifecycle, from the customer's problem to the evaluation after every change</p>
+<div class="who"><p class="name">Wael Elkridy</p>
+<p>Version 1<br>github.com/waelelkridy88/ai-hardware-recommendation-assistant</p></div>
 </div>
 
-<h2 style="border-top:none">Introduction</h2>
+<h2 style="border-top:none;margin-top:0">Introduction</h2>
 <p><b>This is a training project for the role of Forward Deployed Engineer (FDE).</b> An FDE works close to a customer: understands the business problem, designs a solution within the customer's limits, connects it to existing systems and data, and proves that it works. I have more than 16 years of experience as a software engineer, and I built this project to practice that role from beginning to end.</p>
 <p>The customer is therefore simulated. There is no real store, and the products are realistic sample data. The rest was done as it would be for a customer: a written problem brief, real limits, recorded decisions, measured results, and sessions with real users. The goal was to learn the whole process, not to sell a product.</p>
 <h3>The project in short</h3>
-<p>The AI Hardware Advisor is a chat assistant inside a simulated UAE electronics store. A customer writes in Arabic or English what the computer is for and how much they can pay. The assistant asks for what is missing, then suggests laptops or desktops from the store's catalog and explains them. It runs on one laptop, with free and open-source software.</p>
+<p>The assistant, called AI Hardware Advisor in this document, is a chat assistant inside a simulated UAE electronics store. A customer writes in Arabic or English what the computer is for and how much they can pay. The assistant asks for what is missing, then suggests laptops or desktops from the store's catalog and explains them. It runs on one laptop, with free and open-source software.</p>
 <p class="lead">This document describes how it was built. Three habits shaped the work:</p>
 <ul>
 <li><b>The problem came first.</b> Customers, scope and success targets were written down before a model was chosen.</li>
@@ -215,4 +221,11 @@ code { font: 9pt Consolas, monospace; color: #2a565c; }
 <h3>Where to find the evidence</h3>
 <p>All sources are in the project repository: the problem brief (<code>docs/phase-0-discovery</code>), the seven decision records (<code>docs/adr</code>), the scorecard, safety, explanation, keyword and user test results (<code>docs/phase-7-evaluation</code>), and the test sets (<code>eval</code>).</p>
 <p style="margin-top:7mm;padding-top:2.5mm;border-top:.5pt solid #cfdcdd;font-size:8.8pt;color:#55696d"><b>Note:</b> I used Claude Code as an AI coding assistant.</p>
+<div class="cover end">
+<p class="kind">AI-Powered Hardware Recommendation Assistant</p>
+<h1>Thank you for reading</h1>
+<p class="sub">The AI understands the customer and answers questions. The database and ordinary code decide.</p>
+<div class="who"><p class="name">Wael Elkridy</p>
+<p>Code, decision records and test results:<br>github.com/waelelkridy88/ai-hardware-recommendation-assistant</p></div>
+</div>
 </body></html>
